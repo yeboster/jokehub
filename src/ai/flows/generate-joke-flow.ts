@@ -102,6 +102,7 @@ An explicitly requested cliché format is exempt from the default format penalty
 Return a finite 1–10 quality score and a short actionable reason for each candidate. Supply short premiseKey and mechanismKey descriptors consistently across candidates; these are heuristic redundancy signals, not semantic proof.
 ${CRAFT_PRINCIPLES}
 ${CLICHE_BLACKLIST}
+Judge each joke as heard once, read aloud to a mixed team at a stand-up: a joke with no real twist, an answer that does not follow from the setup, or a hinge too subtle to catch on first hearing scores 4 or less, however clever it looks on paper.
 Calibrate against the user's own ratings in the reference lists: 9–10 is as good as their best style references; 7 is a joke they would keep; 5 earns a groan but no smile; 4 or less resembles the jokes they rated 1–2 stars (long, explained, forced or stale). Do not inflate scores.
 When a taste profile is given, it is the strongest quality signal after the mandatory gates.`;
 

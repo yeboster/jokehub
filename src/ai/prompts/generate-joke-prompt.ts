@@ -8,12 +8,17 @@ import { isEmptyTasteProfile, type TasteExample, type TasteProfile } from '@/lib
  * the generate-and-rerank flow (both the candidate generator and the
  * critic reference these rules).
  */
-export const CRAFT_PRINCIPLES = `Craft principles (follow all) — dad-joke one-liners told aloud at a work stand-up:
-- At most 20 words in total: one line, or a question and a one-line answer.
+export const CRAFT_PRINCIPLES = `Craft principles (follow all) — dad-joke one-liners read aloud to a mixed team at a work stand-up:
+- Spoken, not read: listeners must get it on first hearing, without seeing the text. If it needs a second listen or an explanation, drop it.
+- At most 20 words in total: one line, or a question and a one-line answer. The setup fits in one breath (about 15 words) and uses everyday words.
 - Build around a hinge: one word or short phrase with two meanings (or a natural sound-alike, a proper noun, or a literal reading of an idiom). The setup primes one meaning; the punchline lands the other.
+- The punchline lands on a common word or phrase everyone recognizes, and the twist must follow from the setup.
 - Pick the hinge first, then write the shortest setup that makes it land. Both meanings must fit naturally; if the pun needs explaining or a stretched sound-alike, drop it.
 - The hinge is the final word or phrase. Nothing comes after the hinge: no explanation, no tag line, no "of course".
-- Also welcome: a logic twist that takes the setup literally, deadpan absurd exaggeration, and work or tech jokes a team recognizes.
+- A question-and-answer joke needs a real twist in the answer, not just a word related to the question.
+- Sound-alike puns work aloud; avoid wordplay that only works in writing (spelling, capitals, punctuation, how a word looks).
+- No jargon or insider references unless the topic asks for it.
+- Also welcome: a logic twist that takes the setup literally, deadpan absurd exaggeration, and work jokes any team recognizes.
 - Plain delivery: No exclamation marks, and no quotation marks, asterisks, or emoji to point at the pun.
 - Avoid long stories, "you know when…" observational bits, and cynical corporate commentary.
 - Each joke should be self-contained and understandable on its own.`;

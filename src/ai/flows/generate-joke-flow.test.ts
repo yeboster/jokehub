@@ -274,6 +274,12 @@ describe('taste calibration and automatic checks', () => {
     expect(critic.system).toContain("this user's taste");
     expect(critic.system).toContain('as good as their best style references');
   });
+  it('scores as heard once, aloud: jokes a listener would not get score low', async () => {
+    initial(); await generateJoke({});
+    const critic = aiMock.generate.mock.calls[1][0];
+    expect(critic.system).toContain('Judge each joke as heard once, read aloud to a mixed team at a stand-up');
+    expect(critic.system).toMatch(/no real twist.*does not follow from the setup.*too subtle.*4 or less/);
+  });
   it('reports lint issues in repair feedback and treats penalized jokes as weak', async () => {
     const jokes = candidates.map(c => ({ ...c }));
     jokes[0].jokeText = "It was a 'marked' pun!";

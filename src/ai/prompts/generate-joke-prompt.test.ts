@@ -112,6 +112,16 @@ describe('jokeGenerationPrompt', () => {
     expect(CRAFT_PRINCIPLES).toMatch(/long stories/);
   });
 
+  it('writes for a mixed team hearing the joke once, out loud', () => {
+    expect(CRAFT_PRINCIPLES).toContain('get it on first hearing, without seeing the text');
+    expect(CRAFT_PRINCIPLES).toContain('setup fits in one breath');
+    expect(CRAFT_PRINCIPLES).toContain('common word or phrase everyone recognizes');
+    expect(CRAFT_PRINCIPLES).toContain('follow from the setup');
+    expect(CRAFT_PRINCIPLES).toMatch(/question-and-answer.*real twist/);
+    expect(CRAFT_PRINCIPLES).toMatch(/jargon.*unless the topic asks for it/);
+    expect(CRAFT_PRINCIPLES).toMatch(/only works in writing/);
+  });
+
   it('bans tired premises rather than classic formats the user rates highly', () => {
     expect(CLICHE_BLACKLIST).toContain('Tired premises');
     expect(CLICHE_BLACKLIST).toMatch(/Windows open/);
