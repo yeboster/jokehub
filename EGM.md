@@ -98,7 +98,7 @@ models in the joke studio (`/add-joke`). The hand-written
   SDK and the migration runner.
 - Firebase Auth (email/password) in the browser; ID-token or service-token
   verification in API routes.
-- Google AI (Gemini and Gemma models) through Genkit, using
+- Google AI (Gemini models) through Genkit, using
   `GEMINI_API_KEY` or `GOOGLE_API_KEY`; generation and explanation calls are
   billable on paid tiers.
 - Other environment inputs: `JOKEHUB_API_TOKEN` (`src/lib/auth.ts`);

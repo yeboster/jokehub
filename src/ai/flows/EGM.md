@@ -93,7 +93,7 @@ routes `src/app/api/generate-joke/route.ts` and
   - `ModelRunnerError(MODELS_UNAVAILABLE_ERROR)`, if any attempt failed in this `run`, or if the time budget was already used up before the next attempt (the runner records that as a timeout);
   - `ModelRunnerError(CALL_LIMIT_ERROR)`, if the call cap was reached and this `run` has no recorded failure.
 - A caller abort throws `ModelRunnerError(DISCONNECTED_ERROR)`.
-- Per-model config adds `thinkingConfig.thinkingLevel` when the catalog entry has `thinkingLevel`. It caps `temperature` at `maxTemperature` when the entry has one.
+- Per-model config adds `thinkingConfig.thinkingLevel` when the catalog entry has `thinkingLevel`.
 - Logs contain only statuses, model ids, timings, an HTTP status parsed from a `[NNN` marker, and the error class name (matching `/^[A-Za-z]{1,40}$/`, otherwise `'Error'`). They never contain provider messages or prompts.
 
 ### Selection (`joke-selection.ts`)

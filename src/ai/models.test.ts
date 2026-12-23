@@ -21,7 +21,7 @@ describe('model catalog', () => {
   });
 
   it('does not offer retired or routed models', () => {
-    for (const retired of ['googleai/gemini-3.7-flash', 'googleai/gemini-3.5-flash', 'googleai/gemini-2.5-flash']) {
+    for (const retired of ['googleai/gemini-3.7-flash', 'googleai/gemini-3.5-flash', 'googleai/gemini-2.5-flash', 'googleai/gemma-4-31b-it', 'googleai/gemma-4-26b-a4b-it']) {
       expect(GEMINI_MODELS as readonly string[]).not.toContain(retired);
     }
   });
@@ -31,6 +31,8 @@ describe('model catalog', () => {
     ['googleai/gemini-3.7-flash', 'googleai/gemini-3.8-flash'],
     ['googleai/gemini-3.5-flash', 'googleai/gemini-3.6-flash'],
     ['googleai/gemini-2.5-flash', 'googleai/gemini-3.5-flash-lite'],
+    ['googleai/gemma-4-31b-it', 'googleai/gemini-helium'],
+    ['googleai/gemma-4-26b-a4b-it', 'googleai/gemini-helium'],
     ['googleai/gemini-9-flash', null],
     ['toString', null],
     [undefined, null],
@@ -52,18 +54,6 @@ describe('model catalog', () => {
       expect(chain.length).toBeLessThanOrEqual(3);
       expect(chain).toContain('googleai/gemini-3.5-flash-lite');
     }
-  });
-
-  it('offers the free Gemma 4 models with a temperature cap and no thinking level', () => {
-    for (const id of ['googleai/gemma-4-31b-it', 'googleai/gemma-4-26b-a4b-it']) {
-      expect(resolveModelId(id)).toBe(id);
-      const info = getModelInfo(id as (typeof GEMINI_MODELS)[number]);
-      expect(info).toMatchObject({ maxTemperature: 1 });
-      expect('thinkingLevel' in info).toBe(false);
-    }
-    expect(modelChain('googleai/gemma-4-26b-a4b-it')).toEqual([
-      'googleai/gemma-4-26b-a4b-it', 'googleai/gemini-3.8-flash', 'googleai/gemini-3.5-flash-lite',
-    ]);
   });
 
   it('only sets a thinking level on non-lite models', () => {

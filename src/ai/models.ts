@@ -10,9 +10,8 @@
  * Any `gemini-*` id is forwarded by `@genkit-ai/google-genai`, so ids the
  * installed plugin does not list still resolve.
  *
- * Gemma 4 (31B and 26B-A4B) is served by the same Gemini API key and plugin;
- * Google's pricing page lists it as free of charge on the free tier. The
- * plugin's Gemma config schema caps temperature at 1, so it gets maxTemperature.
+ * Gemma 4 was removed on 2026-12-23: the owner reported it never worked. Its
+ * ids are accepted only as legacy aliases.
  */
 export type ThinkingLevel = 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
 
@@ -25,8 +24,6 @@ export type GeminiModelInfo = {
    * supported; Flash-Lite models already work without it.
    */
   thinkingLevel?: ThinkingLevel;
-  /** Upper bound applied to the requested temperature for this model only. */
-  maxTemperature?: number;
 };
 
 export const GEMINI_MODEL_CATALOG = [
@@ -35,8 +32,6 @@ export const GEMINI_MODEL_CATALOG = [
   { id: 'googleai/gemini-3.8-flash', label: 'Gemini 3.8 Flash', description: 'Strong backup; can be busier', thinkingLevel: 'LOW' },
   { id: 'googleai/gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', description: 'Fastest and most reliable' },
   { id: 'googleai/gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite', description: 'Backup model; retires May 2027' },
-  { id: 'googleai/gemma-4-31b-it', label: 'Gemma 4 31B', description: 'Free open model, larger', maxTemperature: 1 },
-  { id: 'googleai/gemma-4-26b-a4b-it', label: 'Gemma 4 26B', description: 'Free open model, lighter (4B active)', maxTemperature: 1 },
 ] as const satisfies readonly GeminiModelInfo[];
 
 export const GEMINI_MODELS = [
@@ -45,8 +40,6 @@ export const GEMINI_MODELS = [
   'googleai/gemini-3.8-flash',
   'googleai/gemini-3.5-flash-lite',
   'googleai/gemini-3.1-flash-lite',
-  'googleai/gemma-4-31b-it',
-  'googleai/gemma-4-26b-a4b-it',
 ] as const satisfies readonly (typeof GEMINI_MODEL_CATALOG)[number]['id'][];
 
 export type GeminiModel = (typeof GEMINI_MODELS)[number];
@@ -64,11 +57,13 @@ export const DEFAULT_GENERATE_MODEL: GeminiModel = 'googleai/gemini-helium';
 /** Cheap, reliable model for explain-style follow-up calls. */
 export const EXPLAIN_MODEL: GeminiModel = 'googleai/gemini-3.5-flash-lite';
 
-/** Retired or routed ids that API callers may still send. */
+/** Retired, routed or removed ids that API callers may still send. */
 export const LEGACY_MODEL_ALIASES: Readonly<Record<string, GeminiModel>> = {
   'googleai/gemini-3.7-flash': 'googleai/gemini-3.8-flash',
   'googleai/gemini-3.5-flash': 'googleai/gemini-3.6-flash',
   'googleai/gemini-2.5-flash': 'googleai/gemini-3.5-flash-lite',
+  'googleai/gemma-4-31b-it': 'googleai/gemini-helium',
+  'googleai/gemma-4-26b-a4b-it': 'googleai/gemini-helium',
 };
 
 /**
