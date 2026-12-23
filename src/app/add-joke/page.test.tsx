@@ -136,9 +136,14 @@ describe('generation request', () => {
     ['an unknown stored model', 'googleai/gemini-0.1-flash', DEFAULT_GENERATE_MODEL],
     ['a legacy id that is not in the catalog', 'googleai/gemini-2.5-flash', DEFAULT_GENERATE_MODEL],
   ])('uses %s', async (_name, stored, expected) => {
-    localStorage.setItem('jokehub:studio-model', stored);
+    localStorage.setItem('jokehub:studio-model-v2', stored);
     await render(); await generate();
     expect(bodies()[0].model).toBe(expected);
+  });
+  it('ignores a choice remembered before Gemini Helium became the default', async () => {
+    localStorage.setItem('jokehub:studio-model', 'googleai/gemini-3.5-flash-lite');
+    await render(); await generate();
+    expect(bodies()[0].model).toBe(DEFAULT_GENERATE_MODEL);
   });
   it('renders and generates when localStorage and sessionStorage throw', async () => {
     const getter = () => { throw new Error('blocked'); };

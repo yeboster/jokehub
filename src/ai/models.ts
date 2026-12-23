@@ -1,9 +1,11 @@
 /**
  * Single source of truth for the Google AI models offered in the app.
  *
- * Catalog checked against Google's model and deprecation pages on 2026-11-07:
- * 3.6 Flash and 3.5/3.1 Flash-Lite are stable, 3.8 Flash is new. 3.7 Flash
- * and 3.5 Flash are no longer listed (the endpoint auto-routes them) and
+ * Catalog checked against Google's model, pricing and deprecation pages on
+ * 2026-12-23: Gemini Helium (stable since 2026-12-18) is the newest text model
+ * with free input and output on the free tier; Gemini 4 Carbon and Neon are
+ * paid only. 3.8/3.6 Flash and 3.5/3.1 Flash-Lite are stable. 3.7 Flash and
+ * 3.5 Flash are no longer listed (the endpoint auto-routes them) and
  * 2.5 Flash is deprecated, so they are accepted only as legacy aliases.
  * Any `gemini-*` id is forwarded by `@genkit-ai/google-genai`, so ids the
  * installed plugin does not list still resolve.
@@ -28,15 +30,17 @@ export type GeminiModelInfo = {
 };
 
 export const GEMINI_MODEL_CATALOG = [
+  { id: 'googleai/gemini-helium', label: 'Gemini Helium', description: 'Newest and smartest free model (default)', thinkingLevel: 'LOW' },
   { id: 'googleai/gemini-3.6-flash', label: 'Gemini 3.6 Flash', description: 'Best balance of wit and speed', thinkingLevel: 'LOW' },
-  { id: 'googleai/gemini-3.8-flash', label: 'Gemini 3.8 Flash', description: 'Newest model; can be busier', thinkingLevel: 'LOW' },
+  { id: 'googleai/gemini-3.8-flash', label: 'Gemini 3.8 Flash', description: 'Strong backup; can be busier', thinkingLevel: 'LOW' },
   { id: 'googleai/gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', description: 'Fastest and most reliable' },
   { id: 'googleai/gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite', description: 'Backup model; retires May 2027' },
-  { id: 'googleai/gemma-4-31b-it', label: 'Gemma 4 31B', description: 'Free open model, larger (default)', maxTemperature: 1 },
+  { id: 'googleai/gemma-4-31b-it', label: 'Gemma 4 31B', description: 'Free open model, larger', maxTemperature: 1 },
   { id: 'googleai/gemma-4-26b-a4b-it', label: 'Gemma 4 26B', description: 'Free open model, lighter (4B active)', maxTemperature: 1 },
 ] as const satisfies readonly GeminiModelInfo[];
 
 export const GEMINI_MODELS = [
+  'googleai/gemini-helium',
   'googleai/gemini-3.6-flash',
   'googleai/gemini-3.8-flash',
   'googleai/gemini-3.5-flash-lite',
@@ -51,8 +55,11 @@ export const GEMINI_MODEL_LABELS: Record<GeminiModel, string> = Object.fromEntri
   GEMINI_MODEL_CATALOG.map(model => [model.id, model.label]),
 ) as Record<GeminiModel, string>;
 
-/** The owner chose Gemma 4 31B (free tier) as the default on 2026-11-07. */
-export const DEFAULT_GENERATE_MODEL: GeminiModel = 'googleai/gemma-4-31b-it';
+/**
+ * Used for both joke generation and the critic that reviews the candidates.
+ * The owner asked for the newest free-tier model on 2026-12-23.
+ */
+export const DEFAULT_GENERATE_MODEL: GeminiModel = 'googleai/gemini-helium';
 
 /** Cheap, reliable model for explain-style follow-up calls. */
 export const EXPLAIN_MODEL: GeminiModel = 'googleai/gemini-3.5-flash-lite';
@@ -64,11 +71,15 @@ export const LEGACY_MODEL_ALIASES: Readonly<Record<string, GeminiModel>> = {
   'googleai/gemini-2.5-flash': 'googleai/gemini-3.5-flash-lite',
 };
 
-/** Order tried after the selected model fails. */
+/**
+ * Order tried after the selected model fails: a strong model first, then
+ * Flash-Lite as the reliable last resort. Helium is only reached when one of
+ * the first two is itself the selected model.
+ */
 export const FALLBACK_ORDER: readonly GeminiModel[] = [
+  'googleai/gemini-3.8-flash',
   'googleai/gemini-3.5-flash-lite',
-  'googleai/gemini-3.1-flash-lite',
-  'googleai/gemini-3.6-flash',
+  'googleai/gemini-helium',
 ];
 
 export const MAX_MODEL_CHAIN = 3;

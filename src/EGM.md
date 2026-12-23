@@ -17,7 +17,7 @@ directly; the `@/` import alias resolves here (`tsconfig.json`,
 ## Subdirectories & Boundaries
 
 - ai: [./ai/EGM.md](./ai/EGM.md) - Genkit instance, model catalog (default
-  `googleai/gemma-4-31b-it`, fallback chain, legacy aliases), in-process model
+  `googleai/gemini-helium`, fallback chain, legacy aliases), in-process model
   cool-down, generation and explanation flows, and prompt builders. Server-only
   except `models.ts`, which client components import.
 - app: [./app/EGM.md](./app/EGM.md) - Root layout and providers, pages

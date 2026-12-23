@@ -20,7 +20,7 @@ tests elsewhere (for example
 - `use-toast.ts`: `useToast()` returns `{ toasts, toast, dismiss(toastId?) }`. Also exports a standalone `toast(props)` that returns `{ id, dismiss, update }`, and the pure `reducer(state, action)` for the `ADD_TOAST`, `UPDATE_TOAST`, `DISMISS_TOAST`, and `REMOVE_TOAST` actions.
 - `useJokeFilters.ts`: `useJokeFilters(): UseJokeFiltersResult` returns `{ filters: FilterParams, applyFilters(next), clearFilters() }`. Also exports the `UseJokeFiltersResult` interface.
 - `useUserCategories.ts`: `useUserCategories(): UseUserCategoriesResult` returns `{ categoryNames: string[], loadingCategories: boolean }`. Also exports the `UseUserCategoriesResult` interface.
-- `useRememberedModel.ts`: `useRememberedModel(): [GeminiModel, (value: string) => void]` and the constant `STUDIO_MODEL_KEY = 'jokehub:studio-model'`.
+- `useRememberedModel.ts`: `useRememberedModel(): [GeminiModel, (value: string) => void]` and the constant `STUDIO_MODEL_KEY = 'jokehub:studio-model-v2'`.
 - `useStudioBatches.ts`: `useStudioBatches(uid)` returns `{ batches, addBatch, updateJoke, updateJokes, findJoke }`.
 - `useJokeGeneration.ts`: `useJokeGeneration(user, onGenerated)` returns `{ generate, isGenerating, progressStage, progressModel, requestId, error, elapsedSeconds }`. Also exports the `GenerationRequest` type.
 - `useGenerationFeedback.ts`: `useGenerationFeedback(user: TokenSource)` returns `{ feedback, counts, status, resetting, removing, load, record, remove, reset }`. Also exports the `LoadStatus` (`'loading' | 'ready' | 'error'`) and `GenerationFeedbackApi` types.
@@ -49,7 +49,7 @@ tests elsewhere (for example
 - `useJokeFilters`: calls Next.js `router.push` to change the browser URL.
 - `use-toast`: keeps state in module-level variables shared by all hook instances (`memoryState`, `listeners`, `toastTimeouts`, `count`). Dismissing a toast schedules its removal with `setTimeout` (`TOAST_REMOVE_DELAY = 1000000` ms).
 - `use-mobile`: subscribes to `window.matchMedia('(max-width: 767px)')` change events and reads `window.innerWidth`.
-- `useRememberedModel`: reads and writes `window.localStorage` under the `jokehub:studio-model` key. Storage errors are ignored.
+- `useRememberedModel`: reads and writes `window.localStorage` under the `jokehub:studio-model-v2` key. Storage errors are ignored.
 - `useStudioBatches`: reads and writes batches in `sessionStorage` through `readStoredBatches` and `writeStoredBatches` from `src/lib/studioBatches.ts`. It writes on every `batches` or `uid` change.
 - `useJokeGeneration`: sends `POST /api/generate-joke` with a Firebase ID token (`Authorization: Bearer`) and accepts `application/x-ndjson` streaming responses. When the response is not `application/x-ndjson` or has no body, it reads it with `response.json()`. On a non-OK response the error message is the JSON `error` field, falling back to `API request failed with status N`. Reads the `x-request-id` header, runs a one-second elapsed-time interval while generating, aborts the request with `AbortController` on unmount, and shows toasts.
 - `useGenerationFeedback`: makes authenticated HTTP calls through `src/services/tasteService.ts` (`listFeedback`, `setFeedback`, `clearFeedback`). Shows toasts and logs errors with `console.error`.

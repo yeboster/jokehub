@@ -3,7 +3,8 @@
 import { useCallback, useState } from 'react';
 import { DEFAULT_GENERATE_MODEL, isGeminiModel, type GeminiModel } from '@/ai/models';
 
-export const STUDIO_MODEL_KEY = 'jokehub:studio-model';
+/** v2: choices remembered before Gemini Helium became the default are dropped once. */
+export const STUDIO_MODEL_KEY = 'jokehub:studio-model-v2';
 
 /** Stored value only if it is still in the catalog; storage may be blocked. */
 function readRememberedModel(): GeminiModel {

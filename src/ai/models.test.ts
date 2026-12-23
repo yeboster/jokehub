@@ -11,10 +11,10 @@ describe('model catalog', () => {
     expect(GEMINI_MODELS).toContain(DEFAULT_GENERATE_MODEL);
   });
 
-  it('defaults to Gemma 4 31B, falling back to the Flash-Lite models, and says so in the picker', () => {
-    expect(DEFAULT_GENERATE_MODEL).toBe('googleai/gemma-4-31b-it');
+  it('defaults to Gemini Helium, trying 3.8 Flash before Flash-Lite, and says so in the picker', () => {
+    expect(DEFAULT_GENERATE_MODEL).toBe('googleai/gemini-helium');
     expect(modelChain(DEFAULT_GENERATE_MODEL)).toEqual([
-      'googleai/gemma-4-31b-it', 'googleai/gemini-3.5-flash-lite', 'googleai/gemini-3.1-flash-lite',
+      'googleai/gemini-helium', 'googleai/gemini-3.8-flash', 'googleai/gemini-3.5-flash-lite',
     ]);
     const marked = GEMINI_MODEL_CATALOG.filter(model => model.description.includes('(default)'));
     expect(marked.map(model => model.id)).toEqual([DEFAULT_GENERATE_MODEL]);
@@ -40,16 +40,17 @@ describe('model catalog', () => {
 
   it('builds a capped fallback chain that starts with the selection and has no duplicates', () => {
     expect(modelChain('googleai/gemini-3.6-flash')).toEqual([
-      'googleai/gemini-3.6-flash', 'googleai/gemini-3.5-flash-lite', 'googleai/gemini-3.1-flash-lite',
+      'googleai/gemini-3.6-flash', 'googleai/gemini-3.8-flash', 'googleai/gemini-3.5-flash-lite',
     ]);
     expect(modelChain('googleai/gemini-3.5-flash-lite')).toEqual([
-      'googleai/gemini-3.5-flash-lite', 'googleai/gemini-3.1-flash-lite', 'googleai/gemini-3.6-flash',
+      'googleai/gemini-3.5-flash-lite', 'googleai/gemini-3.8-flash', 'googleai/gemini-helium',
     ]);
     for (const model of GEMINI_MODELS) {
       const chain = modelChain(model);
       expect(chain[0]).toBe(model);
       expect(new Set(chain).size).toBe(chain.length);
       expect(chain.length).toBeLessThanOrEqual(3);
+      expect(chain).toContain('googleai/gemini-3.5-flash-lite');
     }
   });
 
@@ -61,7 +62,7 @@ describe('model catalog', () => {
       expect('thinkingLevel' in info).toBe(false);
     }
     expect(modelChain('googleai/gemma-4-26b-a4b-it')).toEqual([
-      'googleai/gemma-4-26b-a4b-it', 'googleai/gemini-3.5-flash-lite', 'googleai/gemini-3.1-flash-lite',
+      'googleai/gemma-4-26b-a4b-it', 'googleai/gemini-3.8-flash', 'googleai/gemini-3.5-flash-lite',
     ]);
   });
 

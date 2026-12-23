@@ -26,6 +26,7 @@ Consumers outside this directory:
 
 - Types: `ThinkingLevel` (`'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH'`), `GeminiModelInfo` (`id`, `label`, `description`, `thinkingLevel?`, `maxTemperature?`), and `GeminiModel`.
 - `GEMINI_MODEL_CATALOG` lists these ids:
+  - `googleai/gemini-helium` (`thinkingLevel: 'LOW'`)
   - `googleai/gemini-3.6-flash` (`thinkingLevel: 'LOW'`)
   - `googleai/gemini-3.8-flash` (`thinkingLevel: 'LOW'`)
   - `googleai/gemini-3.5-flash-lite`
@@ -33,13 +34,13 @@ Consumers outside this directory:
   - `googleai/gemma-4-31b-it` (`maxTemperature: 1`)
   - `googleai/gemma-4-26b-a4b-it` (`maxTemperature: 1`)
 - `GEMINI_MODELS` (the id tuple) and `GEMINI_MODEL_LABELS`.
-- `DEFAULT_GENERATE_MODEL = 'googleai/gemma-4-31b-it'` and `EXPLAIN_MODEL = 'googleai/gemini-3.5-flash-lite'`.
+- `DEFAULT_GENERATE_MODEL = 'googleai/gemini-helium'` and `EXPLAIN_MODEL = 'googleai/gemini-3.5-flash-lite'`.
 - `LEGACY_MODEL_ALIASES`:
   - `gemini-3.7-flash` → `gemini-3.8-flash`
   - `gemini-3.5-flash` → `gemini-3.6-flash`
   - `gemini-2.5-flash` → `gemini-3.5-flash-lite`
   - All ids are under the `googleai/` prefix.
-- `FALLBACK_ORDER = [gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-3.6-flash]` and `MAX_MODEL_CHAIN = 3`.
+- `FALLBACK_ORDER = [gemini-3.8-flash, gemini-3.5-flash-lite, gemini-helium]` and `MAX_MODEL_CHAIN = 3`.
 - `isGeminiModel(value)`, `resolveModelId(value): GeminiModel | null`, `getModelInfo(model)`, and `modelChain(selected): GeminiModel[]`.
 
 ### `modelHealth.ts`

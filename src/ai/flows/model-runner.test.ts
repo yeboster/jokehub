@@ -63,7 +63,7 @@ describe('model chain and fallback', () => {
     const gemmaStep = { ...step, request: () => ({ prompt: 'p', config: { temperature: 1.1 } }) };
     await setup({ selected: 'googleai/gemma-4-31b-it' }).runner.run(gemmaStep);
     expect(aiMock.generate.mock.calls[0][0].config).toEqual({ temperature: 1 });
-    expect(aiMock.generate.mock.calls[1][0]).toMatchObject({ model: 'googleai/gemini-3.5-flash-lite', config: { temperature: 1.1 } });
+    expect(aiMock.generate.mock.calls[1][0]).toMatchObject({ model: 'googleai/gemini-3.8-flash', config: { temperature: 1.1 } });
   });
   it.each(['UNAVAILABLE', 'RESOURCE_EXHAUSTED', 'INTERNAL', 'DEADLINE_EXCEEDED', 'UNKNOWN', 'NOT_FOUND', 'INVALID_ARGUMENT'])(
     'falls back on %s with safe logs and a cool-down', async status => {
