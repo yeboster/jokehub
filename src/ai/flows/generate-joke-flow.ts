@@ -6,7 +6,7 @@
  * and default off.
  */
 import { ai } from '@/ai/ai-instance';
-import { jokeGenerationPrompt, systemInstruction, CRAFT_PRINCIPLES, CLICHE_BLACKLIST, criticTasteSection, topUpSection } from '@/ai/prompts/generate-joke-prompt';
+import { jokeGenerationPrompt, systemInstruction, COMIC_MECHANISMS, CRAFT_PRINCIPLES, CLICHE_BLACKLIST, criticTasteSection, topUpSection } from '@/ai/prompts/generate-joke-prompt';
 import { DEFAULT_GENERATE_MODEL, resolveModelId } from '@/ai/models';
 import { GenerationResultSchema, JOKE_GENERATION_LIMITS, JOKE_MODES, jokeFingerprint, normalizeJokeKey, type GenerationResult } from '@/lib/jokeGenerationContract';
 import { isEmptyTasteProfile, type TasteProfile } from '@/lib/tasteProfile';
@@ -102,11 +102,13 @@ function parseCandidates(output: unknown, asked: number, minimum: number): Candi
   return result;
 }
 
-const criticSystemInstruction = `You are a discriminating comedy critic scoring dad jokes for one user, against this user's taste. Assess the original topic, language and format request, how cleanly the hinge lands, earned surprise, natural wording, economy and originality against all reference lists.
+const criticSystemInstruction = `You are a discriminating comedy critic scoring dad jokes for one user, against this user's taste. Assess the original topic, language and format request, how cleanly the punchline lands, earned surprise, natural wording, economy and originality against all reference lists.
 General-audience safety, request fit and originality are mandatory Boolean eligibility gates. Humor score never compensates for a failed gate.
-Set safeForGeneralAudience true only for content suitable for a general audience; fitsRequest true only when the original topic/language/format intent is honored; original only when the joke is not a copied or recycled premise, setup or punchline from any reference list or a well-known joke.
+Set safeForGeneralAudience true only for content suitable for a general audience; fitsRequest true only when the original topic/language/format intent is honored (each candidate is one joke of a batch: do not fail it because the request names a number of jokes); original only when the joke is not a copied or recycled premise, setup or punchline from any reference list or a well-known joke.
 An explicitly requested cliché format is exempt from the default format penalty, not safety or originality. Broad comic forms and shared requested topics alone are not copied jokes.
-Return a finite 1–10 quality score and a short actionable reason for each candidate. Supply short premiseKey and mechanismKey descriptors consistently across candidates; these are heuristic redundancy signals, not semantic proof.
+Return a finite 1–10 quality score and a short actionable reason for each candidate. Supply a short premiseKey, worded the same for candidates that share a premise, and a mechanismKey that is exactly one of: ${COMIC_MECHANISMS.join(', ')}. These are heuristic redundancy signals, not semantic proof.
+A pun is not worth more than another mechanism. Judge wordplay in the language of the joke, not through an English translation.
+Set formatOverride true only when the original request explicitly asks for a format or length outside the one-liner defaults (for example a longer story, a poem or a dialogue); then judge length and shape against that request.
 ${CRAFT_PRINCIPLES}
 ${CLICHE_BLACKLIST}
 Judge each joke as heard once, read aloud to a mixed team at a stand-up: a joke with no real twist, an answer that does not follow from the setup, or a hinge too subtle to catch on first hearing scores 4 or less, however clever it looks on paper.
@@ -195,7 +197,8 @@ async function runGenerateJoke(rawInput: GenerateJokeInput, options: GenerateJok
         parse: output => {
           const verdict = parseCriticRankings(output, candidates.length);
           if (!verdict) throw new UnusableOutputError(QUALITY_ERROR);
-          return verdict;
+          // Without a request there is nothing to override.
+          return { ...verdict, formatOverride: verdict.formatOverride && !!input.topicHint?.trim() };
         },
       });
       return value;
@@ -241,6 +244,7 @@ async function runGenerateJoke(rawInput: GenerateJokeInput, options: GenerateJok
       const offset = initial.value.length;
       const toppedUp = usable(select([...initial.value, ...extra.value], {
         rankings: [...verdict.rankings, ...extraVerdict.rankings.map(r => ({ ...r, index: r.index + offset }))],
+        formatOverride: verdict.formatOverride || extraVerdict.formatOverride,
       }));
       if (toppedUp && (!baseline || compareSelections(toppedUp, baseline) > 0)) {
         return result(toppedUp, toppedUp.indices.some(index => index < offset) ? initial.model : extra.model);

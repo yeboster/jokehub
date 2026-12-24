@@ -15,6 +15,7 @@ const aiMock = vi.hoisted(() => ({
 vi.mock('@/ai/ai-instance', () => ({ ai: aiMock }));
 import { generateJoke } from './generate-joke-flow';
 import { DEFAULT_GENERATE_MODEL, GEMINI_MODELS, modelChain } from '@/ai/models';
+import { COMIC_MECHANISMS } from '@/ai/prompts/generate-joke-prompt';
 import { resetModelHealth } from '@/ai/modelHealth';
 import type { GenerationProgress } from '@/lib/generationProgress';
 
@@ -353,6 +354,29 @@ describe('taste calibration and automatic checks', () => {
     jokes[0].jokeText = "It was a 'marked' pun!";
     initial(rankings([10, 9, 8, 7, 6, 5]), jokes);
     await expect(generateJoke({})).resolves.toEqual(out(candidates.slice(1, 4)));
+  });
+  it('a requested long format is not marked down, but only a real request can lift the rule', async () => {
+    const story = { jokeText: Array.from({ length: 40 }, (_, i) => `story${i}`).join(' '), category: 'Story' };
+    const verdict = { ...rankings([10, 9, 8, 7, 6, 5]), formatOverride: true };
+    initial(verdict, [story, ...candidates.slice(1)]);
+    await expect(generateJoke({ topicHint: 'a longer story about trains', count: 1 })).resolves.toMatchObject({ jokes: [story] });
+    aiMock.generate.mockReset(); initial(verdict, [story, ...candidates.slice(1)]);
+    await expect(generateJoke({ count: 1 })).resolves.toMatchObject({ jokes: [candidates[1]] });
+  });
+  it('critic rules match the generator: same mechanisms, no pun bonus, request before defaults', async () => {
+    initial(); await generateJoke({});
+    const [generator, critic] = aiMock.generate.mock.calls.map(([call]) => call);
+    for (const mechanism of COMIC_MECHANISMS) {
+      expect(generator.system).toContain(mechanism);
+      expect(critic.system).toContain(mechanism);
+    }
+    expect(critic.system).toMatch(/mechanismKey.*exactly one of/);
+    expect(critic.system).toContain('A pun is not worth more than another mechanism');
+    expect(critic.system).toContain('Judge wordplay in the language of the joke');
+    expect(critic.system).toMatch(/formatOverride true only when.*explicitly/);
+    expect(critic.system).toContain('do not fail it because the request names a number of jokes');
+    expect(critic.output.schema.safeParse({ ...rankings(), formatOverride: true }).success).toBe(true);
+    expect(critic.output.schema.safeParse(rankings()).success).toBe(true);
   });
   it('shows the critic each hinge and scores against the user taste', async () => {
     initial(rankings(), candidates.map((c, i) => ({ ...c, hinge: `hinge ${i}` })));

@@ -10,8 +10,7 @@ export type Candidate = JokeVariation & { hinge?: string; mechanism?: string };
 export const LINT_PENALTY = 2;
 /** Critic scores up to this mean "does not land" (see the critic calibration). */
 export const WEAK_SCORE = 4;
-const adjustedScore = (ranking: CriticRanking, candidate: Candidate) =>
-  ranking.score - LINT_PENALTY * lintJoke(candidate.jokeText, candidate.hinge).length;
+const lintFor = ({ jokeText, hinge }: Candidate, verdict: CriticOutput) => lintJoke(jokeText, hinge, { freeFormat: verdict.formatOverride });
 
 const descriptor = z.string().trim().min(1).max(80).refine(text => !!normalizeJokeKey(text));
 /** One valid critic row. The index range is checked against the candidate count separately. */
@@ -40,10 +39,15 @@ export const CriticModelOutputSchema = z.object({
     premiseKey: z.string(),
     mechanismKey: z.string(),
   })),
+  formatOverride: z.boolean().optional(),
 });
 export type CriticRanking = z.infer<typeof CriticRankingSchema>;
-/** Valid rankings with unique in-range indices; candidates without a row are unranked. */
-export type CriticOutput = { rankings: CriticRanking[] };
+/**
+ * Valid rankings with unique in-range indices; candidates without a row are
+ * unranked. `formatOverride`: the request explicitly asked for a format or
+ * length outside the one-liner defaults. The critic reads that in any language.
+ */
+export type CriticOutput = { rankings: CriticRanking[]; formatOverride?: boolean };
 
 /**
  * Tolerant critic parsing: invalid, out-of-range and duplicate rows are
@@ -58,7 +62,7 @@ export function parseCriticRankings(output: unknown, candidateCount: number): Cr
     if (!parsed.success || parsed.data.index >= candidateCount || byIndex.has(parsed.data.index)) continue;
     byIndex.set(parsed.data.index, parsed.data);
   }
-  return byIndex.size ? { rankings: [...byIndex.values()] } : null;
+  return byIndex.size ? { rankings: [...byIndex.values()], formatOverride: (output as { formatOverride?: unknown }).formatOverride === true } : null;
 }
 
 /**
@@ -139,7 +143,7 @@ export function selectJokes<T extends Candidate>(
   const eligible = verdict.rankings
     .filter(r => r.safeForGeneralAudience && r.fitsRequest && r.original && r.score > floor && freshCandidates.has(candidates[r.index]))
     .sort((a, b) => a.index - b.index);
-  const score = new Map(eligible.map(r => [r.index, adjustedScore(r, candidates[r.index])]));
+  const score = new Map(eligible.map(r => [r.index, r.score - LINT_PENALTY * lintFor(candidates[r.index], verdict).length]));
   const prints = new Map(eligible.map(r => [r.index, jokeFingerprint(candidates[r.index].jokeText)]));
   const clash = (subset: readonly CriticRanking[]) => subset.some((a, i) =>
     subset.slice(i + 1).some(b => isNearDuplicateJoke(prints.get(a.index)!, prints.get(b.index)!)));
@@ -172,7 +176,7 @@ export function repairFeedback(candidates: readonly Candidate[], verdict: Critic
     const referenceCopy = referenceKeys.has(keys[r.index]);
     const duplicateFailure = referenceCopy && duplicateCandidate ? 'candidate-and-reference'
       : referenceCopy ? 'reference-copy' : duplicateCandidate ? 'candidate-duplicate' : 'none';
-    const lintIssues = lintJoke(candidates[r.index].jokeText, candidates[r.index].hinge);
+    const lintIssues = lintFor(candidates[r.index], verdict);
     return { ...r, jokeText: candidates[r.index].jokeText, duplicateFailure, lintIssues, adjustedScore: r.score - LINT_PENALTY * lintIssues.length };
   });
 }

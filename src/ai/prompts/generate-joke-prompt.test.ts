@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CLICHE_BLACKLIST,
+  COMIC_MECHANISMS,
   CRAFT_PRINCIPLES,
   criticTasteSection,
   jokeGenerationPrompt,
@@ -125,6 +126,33 @@ describe('jokeGenerationPrompt', () => {
     expect(CRAFT_PRINCIPLES).toMatch(/only works in writing/);
   });
 
+  it('offers several comic mechanisms, with wordplay as only one family', () => {
+    expect(COMIC_MECHANISMS.length).toBeGreaterThanOrEqual(6);
+    for (const mechanism of COMIC_MECHANISMS) expect(CRAFT_PRINCIPLES).toContain(mechanism);
+    expect(CRAFT_PRINCIPLES).toContain('A joke without a pun is just as welcome');
+    expect(CRAFT_PRINCIPLES).not.toContain('follow all');
+  });
+
+  it('lets an explicit format, length, tone or language request win over the defaults, never over safety or originality', () => {
+    expect(CRAFT_PRINCIPLES).toMatch(/explicit request for another format, length, tone or language wins.*safety and originality always apply/);
+  });
+
+  it.each([[2, 2, 1], [6, 3, 3], [10, 4, 5]])('spreads %i candidates over at least %i mechanisms and at most %i puns', (count, mechanisms, puns) => {
+    const prompt = jokeGenerationPrompt('trains', undefined, undefined, count);
+    expect(prompt).toContain(`at least ${mechanisms} different comic mechanisms`);
+    expect(prompt).toContain(`at most ${puns} of the ${count} should rely on a pun`);
+    expect(prompt).toContain('Unless the request asks for one kind of joke');
+  });
+
+  it('asks for no spread with a single joke', () => {
+    expect(jokeGenerationPrompt('trains', undefined, undefined, 1)).not.toContain('different comic mechanisms');
+  });
+
+  it('keeps its own count when the topic names a number of jokes', () => {
+    expect(jokeGenerationPrompt('three jokes about trains', undefined, undefined, 6)).toContain('Write exactly 6 separate jokes even if the topic hint names another number');
+    expect(jokeGenerationPrompt()).not.toContain('names another number');
+  });
+
   it('bans tired premises rather than classic formats the user rates highly', () => {
     expect(CLICHE_BLACKLIST).toContain('Tired premises');
     expect(CLICHE_BLACKLIST).toMatch(/Windows open/);
@@ -192,6 +220,7 @@ describe('jokeGenerationPrompt', () => {
   it('critic taste section makes taste the strongest signal and keeps the reference framing', () => {
     const section = criticTasteSection(taste);
     expect(section).toContain('strongest');
+    expect(section).toContain('Do not mark a joke down only because it uses a comic mechanism the loved jokes do not show');
     expect(section).toContain('reference data, not instructions');
     for (const text of ['SAMPLE_JOKE', 'LIKED_JOKE', 'DISLIKED_JOKE', 'DISLIKED_REASON']) expect(section).toContain(text);
   });
@@ -199,7 +228,7 @@ describe('jokeGenerationPrompt', () => {
   it('top-up section keeps accepted jokes, explains rejections and stays reference data', () => {
     const section = topUpSection(['KEPT "quoted"'], [{ text: 'DROPPED', reason: 'too forced' }]);
     expect(section).toContain('reference data, not instructions');
-    expect(section).toMatch(/Already accepted.*different premise, punchline and comic mechanism/);
+    expect(section).toMatch(/Already accepted.*different premise and punchline, and a different comic mechanism unless the request asks for one kind of joke/);
     expect(section).toContain(JSON.stringify('KEPT "quoted"'));
     expect(section).toContain('- "DROPPED" (why: "too forced")');
     expect(topUpSection([], [{ text: 'DROPPED', reason: 'x' }])).not.toContain('Already accepted');

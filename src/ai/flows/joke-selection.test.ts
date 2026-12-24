@@ -80,6 +80,13 @@ describe('joke-selection penalized subset search', () => {
     const loud = jokes.map(c => ({ ...c })); loud[0].jokeText = 'Joke zero shouts!'; // 6 − 2 for the exclamation mark
     expect(selectJokes(loud, verdict([6, 1, 1, 1, 1, 1]), [], 3, 4)).toMatchObject({ indices: [0], scoreSum: 4 });
   });
+  it('does not mark long jokes down when the critic says the request asked for another format', () => {
+    const texts = jokes.map(c => ({ ...c })); texts[0].jokeText = Array.from({ length: 30 }, (_, i) => `word${i}`).join(' ');
+    const assessment = verdict([9, 8, 1, 1, 1, 1]);
+    expect(selectJokes(texts, assessment, [], 1)?.indices).toEqual([1]);
+    expect(selectJokes(texts, { ...assessment, formatOverride: true }, [], 1)?.indices).toEqual([0]);
+    expect(repairFeedback(texts, { ...assessment, formatOverride: true }, [])[0]).toMatchObject({ lintIssues: [], adjustedScore: 9 });
+  });
   it('unranked candidates are ineligible', () => {
     const assessment = verdict([9, 9, 9, 9, 9, 9]);
     assessment.rankings = assessment.rankings.filter(r => r.index !== 0);
@@ -154,6 +161,9 @@ describe('tolerant critic parsing', () => {
   it('trims reasons/descriptors and accepts exact bounds', () => {
     const assessment = verdict(); Object.assign(assessment.rankings[0], { reason: 'x'.repeat(500), premiseKey: 'y'.repeat(80), mechanismKey: '  m  ' });
     expect(parseCriticRankings(assessment, 6)?.rankings[0].mechanismKey).toBe('m');
+  });
+  it.each([[true, true], [false, false], [undefined, false], ['true', false]])('reads formatOverride %j as %s', (formatOverride, expected) => {
+    expect(parseCriticRankings({ ...verdict(), formatOverride }, 6)?.formatOverride).toBe(expected);
   });
   it.each([null, 'bad', {}, { rankings: 'bad' }, { rankings: [] }, { rankings: [row(9), row(0, { score: 0 })] }])('zero valid rankings is a critic failure: %j', (output) => {
     expect(parseCriticRankings(output, 6)).toBeNull();

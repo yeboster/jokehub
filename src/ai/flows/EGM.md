@@ -55,7 +55,7 @@ routes `src/app/api/generate-joke/route.ts` and
 
 ### `joke-lint.ts`
 
-- `lintJoke(text, hinge?): JokeLintIssue[]`. Issues are `'too-long' | 'exclamation' | 'marked-pun' | 'trailing-explanation'`.
+- `lintJoke(text, hinge?, { freeFormat = false }?): JokeLintIssue[]`. Issues are `'too-long' | 'exclamation' | 'marked-pun' | 'trailing-explanation'`.
 - `MAX_JOKE_WORDS = 20`.
 
 ### `generation-errors.ts`
@@ -112,6 +112,7 @@ routes `src/app/api/generate-joke/route.ts` and
 
 ### Selection (`joke-selection.ts`)
 
+- `CriticOutput.formatOverride` is true only when the critic returned a literal `true`: the request explicitly asks for a format or length outside the one-liner defaults. The flow forces it to false without a topic hint. It lifts the `too-long` and `trailing-explanation` checks.
 - `parseCriticRankings` drops invalid, out-of-range, and duplicate-index rows; the first valid row per index wins. It returns `null` when no row is valid.
 - `selectJokes` eligibility requires all of these:
   - `safeForGeneralAudience`, `fitsRequest`, and `original` are all true;
@@ -133,6 +134,7 @@ routes `src/app/api/generate-joke/route.ts` and
 ### Linting (`joke-lint.ts`)
 
 - `lintJoke` reports issues in a fixed order, each at most once.
+- `freeFormat` skips `too-long` and `trailing-explanation`; the delivery rules stay.
 - Rules:
   - `too-long`: more than 20 words.
   - `exclamation`: the text contains `!` or `！`.

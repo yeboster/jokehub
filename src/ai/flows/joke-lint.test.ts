@@ -39,4 +39,10 @@ describe('lintJoke', () => {
     expect(lintJoke('The hinge lands, then three words.', 'lands')).toEqual([]);
     expect(lintJoke('The hinge lands and then four more words.', 'lands')).toEqual(['trailing-explanation']);
   });
+
+  it('a requested free format lifts the length and ending rules, not the delivery rules', () => {
+    const long = `The hinge lands ${Array.from({ length: 25 }, () => 'word').join(' ')}!`;
+    expect(lintJoke(long, 'lands')).toEqual(['too-long', 'exclamation', 'trailing-explanation']);
+    expect(lintJoke(long, 'lands', { freeFormat: true })).toEqual(['exclamation']);
+  });
 });
