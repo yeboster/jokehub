@@ -18,7 +18,7 @@ Every component file has `"use client"`.
 - `GeneratedBatch.tsx`:
   - `modelLabel(model)` returns `GEMINI_MODEL_LABELS[model]` when `isGeminiModel(model)` is true, and `model` otherwise.
   - Type `CardHandlers`: `onSave`, `onEdit(batch, joke)`, `onVote(joke, vote)`, `onReason(joke, reason)`, `onAddSample`, `inSamples(text)`, `addingSample(text)`, `editLocked`.
-  - Default `GeneratedBatch`: props `CardHandlers & { batch: StudioBatch; expanded: boolean; onToggle }`.
+  - Default `GeneratedBatch`: props `CardHandlers & { batch: StudioBatch; expanded: boolean; onToggle; onGenerateMissing(batch, count); isGenerating }`.
 - `GeneratedJokeCard.tsx`: default `GeneratedJokeCard`. Props: `joke: StudioJoke`, `position`, `inSamples`, `addingSample`, `editLocked`, `onSave`, `onEdit`, `onVote`, `onReason`, `onAddSample`.
 - `GenerationControls.tsx`:
   - `STUDIO_COUNTS = [3, 5] as const` and type `StudioCount`.
@@ -31,7 +31,7 @@ Every component file has `"use client"`.
 - Batch toggle:
   - The toggle has `aria-expanded={expanded}` and `aria-controls` set to `${batch.id}-jokes`.
   - A collapsed body stays mounted, with `hidden={!expanded}`.
-  - When `batch.jokes.length < batch.requestedCount`, the batch shows a message that only some jokes passed the quality check. [GeneratedBatch.tsx]
+  - When `batch.jokes.length < batch.requestedCount`, the header reads "N of M jokes", and the body shows `shortBatchNotice` with a "Generate N more" button that calls `onGenerateMissing` with the missing count (disabled while `isGenerating`). [GeneratedBatch.tsx]
 - Card buttons:
   - Each thumbs button has an `aria-pressed` value that matches `joke.vote`.
   - Edit is disabled when `joke.status !== 'idle' || editLocked`.

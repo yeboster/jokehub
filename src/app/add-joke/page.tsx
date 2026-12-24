@@ -178,12 +178,16 @@ function JokeStudio({ user }: { user: User }) {
     }
   }, [feedback, feedbackFailed]);
 
-  const handleGenerate = () => {
+  const startGeneration = (settings: { topicHint: string; mode: JokeMode; count: number }) => {
     void generation.generate({
-      topicHint: topicHint.trim(), model, temperature, count, mode, useTasteProfile,
+      ...settings, model, temperature, useTasteProfile,
       recentGeneratedJokes: recentGeneratedHistory(batches),
     });
   };
+  const handleGenerate = () => startGeneration({ topicHint: topicHint.trim(), mode, count });
+  // The short batch's own topic and style: the controls may have changed since.
+  const handleGenerateMissing = (batch: StudioBatch, missing: number) =>
+    startGeneration({ topicHint: batch.topicHint, mode: batch.mode, count: missing });
 
   const currentFeedback = (joke: StudioJoke): CardFeedback =>
     desiredFeedback.current.get(joke.id) ?? { vote: joke.vote, reason: joke.reason, saved: savedAsGenerated(joke) };
@@ -466,6 +470,8 @@ function JokeStudio({ user }: { user: User }) {
                           inSamples={samples.hasSample}
                           addingSample={samples.isAdding}
                           editLocked={formSaving}
+                          onGenerateMissing={handleGenerateMissing}
+                          isGenerating={isGenerating}
                         />
                       ))}
                     </div>

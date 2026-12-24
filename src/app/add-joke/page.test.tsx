@@ -634,3 +634,35 @@ it('puts the AI assistant before the samples and feedback lists, which can be lo
   const headings = [...container.querySelectorAll('h2')].map(el => el.textContent?.trim());
   expect(headings).toEqual(['Your New Joke', 'AI Assistant', 'Samples', 'What the AI learns']);
 });
+
+describe('short batches', () => {
+  it('says how many jokes came back, why, and what to do about it', async () => {
+    mocks.fetch.mockResolvedValueOnce(response(batch(1, 2, { requestedCount: 5 })));
+    await render(); await generate();
+    const toggle = container.querySelector('button[aria-controls^="batch-"]')!;
+    expect(toggle.textContent).toContain('2 of 5 jokes');
+    expect(container.textContent).toContain('Only 2 of 5 passed the quality check, so the weaker ones were left out.');
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Jokes ready', description: 'Only 2 of 5 passed the quality check, so the weaker ones were left out.' }));
+  });
+  it('generates only the missing jokes, with the settings of that batch', async () => {
+    await render();
+    const topic = container.querySelector('#ai-topic-hint-page') as HTMLInputElement;
+    const type = (value: string) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(topic, value); topic.dispatchEvent(new Event('input', { bubbles: true })); };
+    await settle(() => type('cats'));
+    await settle(() => container.querySelector<HTMLButtonElement>('[role="radio"][value="classic"]')!.click());
+    mocks.fetch.mockResolvedValueOnce(response(batch(1, 1)));
+    await generate();
+    await settle(() => type('dogs'));
+    await settle(() => container.querySelector<HTMLButtonElement>('[role="radio"][value="original"]')!.click());
+    mocks.fetch.mockResolvedValueOnce(response(batch(2, 2, { requestedCount: 2 })));
+    await settle(() => button('Generate 2 more').click());
+    expect(bodies()[1]).toMatchObject({ topicHint: 'cats', mode: 'classic', count: 2, recentGeneratedJokes: ['batch 1 joke 0'] });
+    expect(card('batch 2 joke 1')).toBeTruthy();
+    expect(topic.value).toBe('dogs');
+  });
+  it('shows no notice or extra action for a full batch', async () => {
+    await render(); await generate();
+    expect(container.textContent).not.toContain('passed the quality check');
+    expect(buttons().some(el => el.textContent?.includes('more'))).toBe(false);
+  });
+});

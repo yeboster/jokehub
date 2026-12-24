@@ -109,6 +109,12 @@ export function recentGeneratedHistory(batches: StudioBatch[]): string[] {
   );
 }
 
+/** Why a batch is short, or null when it is full. One sentence for the toast and the batch. */
+export function shortBatchNotice(returned: number, requested: number): string | null {
+  if (returned >= requested) return null;
+  return `Only ${returned} of ${requested} passed the quality check, so the weaker ones were left out.`;
+}
+
 let idCounter = 0;
 export function studioId(prefix: string) {
   idCounter = (idCounter + 1) % Number.MAX_SAFE_INTEGER;

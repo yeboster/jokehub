@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { readGenerationStream } from './generationProgress';
+import { GENERATION_STAGE_LABELS, readGenerationStream } from './generationProgress';
 import { JokeVariationSchema } from '@/ai/flows/joke-selection';
 const bytes = (text: string) => new TextEncoder().encode(text);
 function stream(chunks: Uint8Array[]) { return new ReadableStream<Uint8Array>({ start(c) { chunks.forEach(chunk => c.enqueue(chunk)); c.close(); } }); }
@@ -49,4 +49,8 @@ describe('generation stream reader', () => {
     expect(await readGenerationStream(body, () => {})).toBe(42);
     expect(cancelled).toBe(true);
   });
+});
+
+it('stage labels name no batch size, because the user picks it', () => {
+  for (const label of Object.values(GENERATION_STAGE_LABELS)) expect(label).not.toMatch(/\d|three|five|six|ten/i);
 });

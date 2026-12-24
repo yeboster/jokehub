@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { GenerationResultSchema, type GenerationResult, type JokeMode } from '@/lib/jokeGenerationContract';
+import { shortBatchNotice } from '@/lib/studioBatches';
 import { readGenerationStream, type GenerationStage } from '@/lib/generationProgress';
 
 export type GenerationRequest = {
@@ -101,9 +102,11 @@ export function useJokeGeneration(user: { getIdToken(): Promise<string> }, onGen
       if (!parsed.success) throw new Error('The joke service sent an unexpected response. Please try again.');
       const result = parsed.data;
       latestOnGenerated.current({ result, request, requestId: lastRequestId });
-      toast(result.jokes.length < result.requestedCount
-        ? { title: 'Jokes ready', description: `Only ${result.jokes.length} of ${result.requestedCount} passed the quality check.` }
-        : { title: 'Jokes ready', description: `${result.jokes.length} new jokes are at the top of the list.` });
+      toast({
+        title: 'Jokes ready',
+        description: shortBatchNotice(result.jokes.length, result.requestedCount)
+          ?? `${result.jokes.length} new joke${result.jokes.length === 1 ? ' is' : 's are'} at the top of the list.`,
+      });
     } catch (caught) {
       if (!current()) return;
       const message = caught instanceof Error ? caught.message : 'Failed to generate jokes.';

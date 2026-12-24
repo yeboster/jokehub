@@ -1,8 +1,9 @@
 "use client";
 
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Wand2 } from 'lucide-react';
 import { GEMINI_MODEL_LABELS, isGeminiModel } from '@/ai/models';
-import type { StudioBatch, StudioJoke } from '@/lib/studioBatches';
+import { Button } from '@/components/ui/button';
+import { shortBatchNotice, type StudioBatch, type StudioJoke } from '@/lib/studioBatches';
 import type { FeedbackVote } from '@/lib/tasteProfile';
 import GeneratedJokeCard from './GeneratedJokeCard';
 
@@ -21,12 +22,18 @@ export type CardHandlers = {
   editLocked: boolean;
 };
 
-type Props = CardHandlers & { batch: StudioBatch; expanded: boolean; onToggle: () => void };
+type Props = CardHandlers & {
+  batch: StudioBatch; expanded: boolean; onToggle: () => void;
+  /** Asks for the jokes a short batch is missing. */
+  onGenerateMissing: (batch: StudioBatch, count: number) => void;
+  isGenerating: boolean;
+};
 
-export default function GeneratedBatch({ batch, expanded, onToggle, ...handlers }: Props) {
+export default function GeneratedBatch({ batch, expanded, onToggle, onGenerateMissing, isGenerating, ...handlers }: Props) {
   const listId = `${batch.id}-jokes`;
   const time = new Date(batch.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const partial = batch.jokes.length < batch.requestedCount;
+  const missing = Math.max(0, batch.requestedCount - batch.jokes.length);
+  const notice = shortBatchNotice(batch.jokes.length, batch.requestedCount);
   return (
     <section data-batch-id={batch.id} className="rounded-lg border bg-muted/20" aria-label={`Batch from ${time}`}>
       <h4 className="m-0">
@@ -39,7 +46,7 @@ export default function GeneratedBatch({ batch, expanded, onToggle, ...handlers 
         >
           <span className="space-y-0.5">
             <span className="block text-sm font-semibold">
-              {time} · {batch.jokes.length} joke{batch.jokes.length === 1 ? '' : 's'}
+              {time} · {missing > 0 ? `${batch.jokes.length} of ${batch.requestedCount} jokes` : `${batch.jokes.length} joke${batch.jokes.length === 1 ? '' : 's'}`}
               {batch.topicHint ? ` · ${batch.topicHint}` : ''}
             </span>
             <span className="block text-xs text-muted-foreground">
@@ -52,10 +59,13 @@ export default function GeneratedBatch({ batch, expanded, onToggle, ...handlers 
       {/* Collapsed bodies stay mounted (only `hidden`), so cards keep their
           focus and any reason being typed when a new batch arrives. */}
       <div id={listId} className="px-3 pb-3" hidden={!expanded}>
-            {partial && (
-              <p className="mb-2 text-sm text-muted-foreground">
-                Only {batch.jokes.length} of {batch.requestedCount} passed the quality check.
-              </p>
+            {notice && (
+              <div className="mb-3 space-y-2">
+                <p className="text-sm text-muted-foreground">{notice} Try again for the rest, or change the topic hint.</p>
+                <Button variant="outline" size="sm" disabled={isGenerating} onClick={() => onGenerateMissing(batch, missing)}>
+                  <Wand2 className="mr-1 h-4 w-4" /> Generate {missing} more
+                </Button>
+              </div>
             )}
             <ul className="space-y-3">
               {batch.jokes.map((joke, index) => (
