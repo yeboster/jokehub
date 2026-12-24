@@ -5,7 +5,7 @@
 Shared TypeScript code for Jokehub, imported through the `@/lib/*` alias. It includes:
 
 - Firebase client and Admin SDK bootstrapping (`firebase.ts`, `admin.ts`).
-- Request authentication, in-memory rate limiting, and JSON route-guard helpers for API route handlers (`auth.ts`, `rateLimit.ts`, `userRouteGuard.ts`).
+- Request authentication, in-memory rate limiting, and JSON route-guard helpers for API route handlers (`auth.ts`, `rateLimit.ts`, `requestBody.ts`, `userRouteGuard.ts`).
 - Zod contracts for joke generation and taste feedback (`jokeGenerationContract.ts`, `tasteProfile.ts`, `studioBatches.ts`) and the NDJSON generation stream reader (`generationProgress.ts`).
 - URL-derived feed filter state (`jokeFilters.ts`, `ratingBuckets.ts`, `ratingFilterDegrade.ts`).
 - Pure helpers that build UI copy and announcements: feed, CSV import, joke status, motion, star rating, sharing, and site URL.
@@ -37,11 +37,11 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - `rateLimitKeyFor(request, scope, userId?)` builds a rate-limit key.
   - `resetRateLimits()` clears all counters.
   - Also exports the `RateLimitOptions` type.
+- `requestBody.ts`: `readJson(request, maxBytes = DEFAULT_MAX_BODY_BYTES)` returns the parsed JSON body, or `undefined` when it is not valid JSON or is larger than `maxBytes` (64 KiB by default). It stops reading at the limit.
 - `userRouteGuard.ts`:
   - `jsonResponse(body, status = 200, headers)` and `errorResponse(status, error, code, headers)` build JSON responses.
   - `invalidInput()` returns a 400 response.
   - `requireUser(request, scope)` returns `{ uid }` or `{ response }`.
-  - `readJson(request)` parses the request body.
   - `internalError(scope, method, error)` returns a 500 response.
 
 ### Joke generation and taste contracts
@@ -139,7 +139,6 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 - **Other guard responses:**
   - `invalidInput` returns 400 `INVALID_INPUT`.
   - `internalError` returns 500 `INTERNAL_ERROR` with a generic message.
-  - `readJson` returns `undefined` when the body is not valid JSON.
 
 ### Generation contracts
 - **Limits:** `JOKE_GENERATION_LIMITS` sets `topicHintChars: 500`, `contextTextChars: 2000`, `prefilledJokes: 25`, `exemplarJokes: 25`, `recentGeneratedJokes: 12`, `avoidJokes: 8`, `libraryJokes: 1000`, `minCount: 1`, `maxCount: 5`, `defaultCount: 3`, `tasteSamples: 10`, `tasteLiked: 10`, `tasteDisliked: 10`, and `tasteReasonChars: 200`.
@@ -227,7 +226,8 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - `verifyRequestAuth` calls `adminAuth.verifyIdToken`. This initializes the Admin SDK and may fetch Google public keys over the network.
   - Logs with `console.error` or `console.warn` on configuration problems and verification failures.
 - **`rateLimit.ts`:** keeps a module-level mutable `Map` (`windows`) of counters per process. Nothing is shared across instances. `userRouteGuard.requireUser` changes this state.
-- **`userRouteGuard.ts`:** `readJson` consumes `request.json()`. `internalError` logs `console.error('[taste-api]', { scope, method, code, errorName })`.
+- **`requestBody.ts`:** `readJson` consumes the request body.
+- **`userRouteGuard.ts`:** `internalError` logs `console.error('[taste-api]', { scope, method, code, errorName })`.
 - **`firestoreErrors.ts`:** `warnMissingIndex` calls `console.warn` and includes the Firebase console index URL when one is present; otherwise it includes the full error message.
 - **`siteUrl.ts`:** `SITE_URL` reads `NEXT_PUBLIC_SITE_URL`, `VERCEL_PROJECT_PRODUCTION_URL`, and `VERCEL_URL` once at import, using static `process.env` member access.
 - **`feedReturn.ts`:** reads and writes the `jokehub:last-feed-url` key on a storage object the caller passes in.

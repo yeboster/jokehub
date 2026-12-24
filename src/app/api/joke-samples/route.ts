@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
+import { readJson } from '@/lib/requestBody';
 import { SampleCreateSchema, SampleUpdateSchema, TasteDocIdSchema } from '@/lib/tasteProfile';
-import { errorResponse, internalError, invalidInput, jsonResponse, readJson, requireUser } from '@/lib/userRouteGuard';
+import { errorResponse, internalError, invalidInput, jsonResponse, requireUser } from '@/lib/userRouteGuard';
 import { SampleLimitError, createSample, deleteSample, listSamples, updateSample } from '@/services/server/tasteStore';
 
 const SCOPE = 'joke-samples';

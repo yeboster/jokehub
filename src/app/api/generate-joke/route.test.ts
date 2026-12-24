@@ -31,6 +31,23 @@ beforeEach(() => {
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
+describe('request body size', () => {
+  // `\\u4e2d` is the longest way to send one character.
+  const escaped = (texts: number, chars: number) => `[${Array.from({ length: texts }, (_, i) => `"${i} ${'\\u4e2d'.repeat(chars - 3)}"`).join(',')}]`;
+  const send = (body: string) => POST(new NextRequest('http://localhost/api/generate-joke', { method: 'POST', body }));
+  const largest = `"useServerExemplars":false,"topicHint":"t","prefilledJokes":${escaped(25, 2000)},"exemplarJokes":${escaped(25, 2000)},"recentGeneratedJokes":${escaped(12, 2000)}`;
+  it('accepts the largest valid request', async () => {
+    expect((await send(`{${largest}}`)).status).toBe(200);
+    expect(mocks.generate).toHaveBeenCalledOnce();
+  });
+  it('rejects a body over the limit with 400 even when unknown fields carry the weight', async () => {
+    const res = await send(`{"useServerExemplars":false,"padding":"${'x'.repeat(1024 * 1024)}"}`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid input' });
+    expect(mocks.generate).not.toHaveBeenCalled();
+  });
+});
+
 describe('generation progress transport', () => {
   it.each(['complete', 'cancel', 'abort'] as const)('sends five-second heartbeats and clears timer on %s', async ending => {
     vi.useFakeTimers();

@@ -27,6 +27,11 @@ describe('POST /api/jokes/add', () => {
     expect(await res.json()).toEqual({ error: 'Invalid input' });
     expect(mocks.set).not.toHaveBeenCalled();
   });
+  it('rejects an oversized body with 400 and writes nothing', async () => {
+    const res = await POST(request(JSON.stringify({ text: 'x'.repeat(70_000), category: 'Work' })));
+    expect(res.status).toBe(400);
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
   it('creates the joke from a valid body', async () => {
     const res = await POST(request(JSON.stringify({ text: 'A joke', category: 'Work' })));
     expect(res.status).toBe(201);

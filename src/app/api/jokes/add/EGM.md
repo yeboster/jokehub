@@ -8,7 +8,7 @@ Route handler for `POST /api/jokes/add`. A server-to-server endpoint for adding 
   - Auth: `verifyApiToken(request)` from `@/lib/auth`. On failure it returns `{ error }` with `authResult.status ?? 401`.
   - Body (`AddJokeSchema`, zod): `text: string (min 1)`, `category: string (min 1)`, `source?: string`.
   - `201` returns `{ id, text, category }`.
-  - `400` returns `{ error: 'Invalid input' }` when the body is not valid JSON, and `{ error: 'Invalid input', details }` when the schema check fails. Nothing is written.
+  - `400` returns `{ error: 'Invalid input' }` when the body is not valid JSON or is larger than 64 KiB, and `{ error: 'Invalid input', details }` when the schema check fails. Nothing is written.
   - `500` returns `{ error }` when `JOKEHUB_JARVIS_USER_ID` is unset or the write throws.
 
 ## Invariants

@@ -10,12 +10,15 @@ import { isEmptyTasteProfile, type TasteExample, type TasteProfile } from '@/lib
 import type { GenerationFrame, GenerationProgress, GenerationStage } from '@/lib/generationProgress';
 import { verifyRequestAuth } from '@/lib/auth';
 import { rateLimit, rateLimitKeyFor } from '@/lib/rateLimit';
+import { readJson } from '@/lib/requestBody';
 import { z } from 'zod';
 
 /** Seconds the hosting platform may keep this route alive; the flow budget is 90 s. */
 export const maxDuration = 120;
 
 const RATE_LIMIT = { limit: 10, windowMs: 5 * 60_000 };
+/** The largest valid body (every context list full of escaped 2000-character texts) stays below this. */
+const MAX_BODY_BYTES = 1024 * 1024;
 const ContextTextSchema = z.string().max(JOKE_GENERATION_LIMITS.contextTextChars)
   .refine(text => !!normalizeJokeKey(text), 'Context text must not be empty.');
 const ApiInputSchema = z.object({
@@ -89,8 +92,8 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Too many generation requests. Please try again shortly.' }, { status: 429, headers: { ...headers, 'Retry-After': String(retryAfterSeconds) } });
       }
     }
-    let body: unknown;
-    try { body = await request.json(); } catch {
+    const body = await readJson(request, MAX_BODY_BYTES);
+    if (body === undefined) {
       log('rejected', { code: 'INVALID_JSON' });
       return NextResponse.json({ error: 'Invalid input' }, { status: 400, headers });
     }

@@ -27,7 +27,7 @@ Route handler for `POST /api/generate-joke`. It validates the request, loads ser
 
     | Status | Body | Condition |
     | --- | --- | --- |
-    | `400` | `{ error: 'Invalid input' }` | Body is not valid JSON |
+    | `400` | `{ error: 'Invalid input' }` | Body is not valid JSON, or is larger than `MAX_BODY_BYTES` (1 MiB) |
     | `400` | `{ error: 'Invalid input', details }` | Body fails the schema check |
     | `429` | `{ error }` plus a `Retry-After` header | Rate limit exceeded |
     | `500` | `{ error }` | Error outside the NDJSON stream |

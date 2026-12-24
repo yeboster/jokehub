@@ -6,6 +6,8 @@ Next.js App Router route handlers under `/api/*`. This directory has no source f
 - `verifyRequestAuth`: API token or Firebase ID token.
 - `requireUser` (`@/lib/userRouteGuard`): Firebase ID token only.
 
+Handlers read JSON bodies with `readJson` (`@/lib/requestBody`): 64 KiB at most, 1 MiB for `generate-joke`. A larger body gets the same `400` as a body that is not valid JSON.
+
 Handlers that throttle browser callers use the in-memory `@/lib/rateLimit`.
 
 ## Subdirectories & Boundaries

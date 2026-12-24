@@ -13,7 +13,7 @@ Route handler for `POST /api/explain-joke`. It streams an AI explanation of a st
 
     | Status | Body | Condition |
     | --- | --- | --- |
-    | `400` | `{ error: 'Invalid input' }` | Body is not valid JSON |
+    | `400` | `{ error: 'Invalid input' }` | Body is not valid JSON, or is larger than 64 KiB |
     | `400` | `{ error: 'Invalid input', details }` | Body fails the schema check |
     | `404` | `{ error: 'Joke not found' }` | No document for `jokeId` |
     | `422` | `{ error: 'Joke has no text to explain' }` | Stored `text` is missing or blank |

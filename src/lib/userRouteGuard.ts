@@ -41,15 +41,6 @@ export async function requireUser(request: NextRequest, scope: string): Promise<
   return { uid: auth.userId };
 }
 
-/** Parsed JSON body, or `undefined` when the body is not valid JSON. */
-export async function readJson(request: NextRequest): Promise<unknown> {
-  try {
-    return await request.json();
-  } catch {
-    return undefined;
-  }
-}
-
 /** Generic 500; logs only the route, method and error class name. */
 export function internalError(scope: string, method: string, error: unknown): NextResponse {
   const errorName = error instanceof Error ? error.name : typeof error;

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyRequestAuth } from '@/lib/auth';
 import { rateLimit, rateLimitKeyFor } from '@/lib/rateLimit';
+import { readJson } from '@/lib/requestBody';
 import { FeedbackUpsertSchema, TASTE_LIMITS } from '@/lib/tasteProfile';
-import { internalError, invalidInput, jsonResponse, readJson, requireUser } from '@/lib/userRouteGuard';
+import { internalError, invalidInput, jsonResponse, requireUser } from '@/lib/userRouteGuard';
 import { clearFeedback, summarizeFeedback, upsertFeedback } from '@/services/server/tasteStore';
 
 /**

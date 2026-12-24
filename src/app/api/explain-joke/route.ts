@@ -4,6 +4,7 @@ import { explainJoke } from '@/ai/flows/explain-joke-flow';
 import { adminDb } from '@/lib/admin';
 import { verifyRequestAuth } from '@/lib/auth';
 import { rateLimit, rateLimitKeyFor } from '@/lib/rateLimit';
+import { readJson } from '@/lib/requestBody';
 import type { DocumentReference } from 'firebase-admin/firestore';
 import { z } from 'zod';
 
@@ -73,8 +74,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    let body: unknown;
-    try { body = await request.json(); } catch {
+    const body = await readJson(request);
+    if (body === undefined) {
       return NextResponse.json({ error: 'Invalid input' }, { status: 400 });
     }
     const parsedInput = ExplainJokeInputSchema.safeParse(body);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyApiToken } from '@/lib/auth';
 import { adminDb } from '@/lib/admin';
+import { readJson } from '@/lib/requestBody';
 import { generateKeywords } from '@/lib/text';
 import { z } from 'zod';
 import { FieldValue } from 'firebase-admin/firestore';
@@ -21,8 +22,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: authResult.error ?? 'Unauthorized' }, { status: authResult.status ?? 401 });
     }
 
-    let body: unknown;
-    try { body = await request.json(); } catch {
+    const body = await readJson(request);
+    if (body === undefined) {
       return NextResponse.json({ error: 'Invalid input' }, { status: 400 });
     }
     const parsedInput = AddJokeSchema.safeParse(body);
