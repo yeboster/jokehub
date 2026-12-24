@@ -33,7 +33,10 @@ models in the joke studio (`/add-joke`). The hand-written
   `next-env.d.ts`, `.hermes/**`, `migrations/**`, `firebase-debug.log` and
   `firebase-debug.*.log`; rules `eol-last: ['error', 'always']` and
   `react-hooks/exhaustive-deps: warn`.
-- `next.config.ts`: empty `NextConfig` (no remote image hosts).
+- `next.config.ts`: security headers on every response (`nosniff`, referrer and
+  permissions policy; framing is refused in production only), no
+  `X-Powered-By`, no remote image hosts. There is no full Content Security
+  Policy.
 - `tailwind.config.ts`: `darkMode: ["class"]`; content globs cover
   `src/pages`, `src/components` and `src/app` only, so Tailwind class names
   built in `src/lib` are not scanned; plugin `tailwindcss-animate`.
