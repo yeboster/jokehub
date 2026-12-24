@@ -32,6 +32,20 @@ describe('POST /api/jokes/add', () => {
     expect(res.status).toBe(400);
     expect(mocks.set).not.toHaveBeenCalled();
   });
+  it('never returns internal error text to the caller', async () => {
+    mocks.set.mockRejectedValue(new Error('SECRET project path'));
+    const res = await POST(request(JSON.stringify({ text: 'A joke', category: 'Work' })));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Could not add the joke.' });
+  });
+  it.each([['text', { text: ' \n', category: 'Work' }], ['category', { text: 'A joke', category: '  ' }]])('rejects a blank %s', async (_field, body) => {
+    expect((await POST(request(JSON.stringify(body)))).status).toBe(400);
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+  it('stores trimmed values, so the category matches the feed filter', async () => {
+    await POST(request(JSON.stringify({ text: ' A joke\n', category: ' Work ', source: '  ' })));
+    expect(mocks.set).toHaveBeenCalledWith(expect.objectContaining({ text: 'A joke', category: 'Work', source: 'Jarvis AI' }));
+  });
   it('creates the joke from a valid body', async () => {
     const res = await POST(request(JSON.stringify({ text: 'A joke', category: 'Work' })));
     expect(res.status).toBe(201);

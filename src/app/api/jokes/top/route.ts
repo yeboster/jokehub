@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { fetchTopJokes } from '@/services/server/topJokes';
 import { verifyApiToken } from '@/lib/auth';
+import { isMissingIndexError } from '@/lib/firestoreErrors';
 
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 50;
@@ -39,16 +40,15 @@ export async function GET(request: NextRequest) {
       count: jokes.length 
     }, { status: 200 });
   } catch (error) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Firestore Admin SDK errors expose `.message` and arbitrary metadata; unknown narrows too much for the index-error branch below.
-    const err = error as any;
-    console.error('Error fetching top jokes:', err);
-    // Check if it's a Firestore index error
-    if (err.message?.includes('requires an index')) {
+    // Logged only: Firestore messages carry project details (and the link that
+    // creates a missing index).
+    console.error('Error fetching top jokes:', error);
+    if (isMissingIndexError(error)) {
       return NextResponse.json({
         error: 'Firestore index required. Please create composite index on jokes.averageRating.',
-        details: err.message
+        details: 'The server log has the link that creates it.',
       }, { status: 500 });
     }
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: 'Could not load the top jokes.' }, { status: 500 });
   }
 }

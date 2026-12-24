@@ -10,7 +10,7 @@ Route handler for `GET /api/jokes/top`. A server-to-server endpoint that returns
     - `limit`: parsed with `Number.parseInt`. Defaults to `DEFAULT_LIMIT = 10`, clamped to `[1, MAX_LIMIT = 50]`.
     - `minRating`: parsed with `Number.parseFloat`. Defaults to `DEFAULT_MIN_RATING = 4`, clamped to `[0, 5]`.
   - `200` returns `{ jokes, query: { limit, minRating }, count: jokes.length }`.
-  - `500` returns `{ error, details }` when the error message contains `'requires an index'`. Any other error returns `500` with `{ error: err.message }`.
+  - `500` returns `{ error, details }` with fixed texts when `isMissingIndexError(error)` (`@/lib/firestoreErrors`) is true, and `{ error: 'Could not load the top jokes.' }` for any other error. The real error, with the link that creates the index, is only logged.
 - `clampParam(raw, fallback, min, max, parse)` is module-private. A missing or non-finite value falls back to `fallback`, and the result is then clamped.
 
 ## Invariants
@@ -22,4 +22,4 @@ Route handler for `GET /api/jokes/top`. A server-to-server endpoint that returns
 - Logs to `console.error` on failure.
 
 ## Verification
-- No colocated test file in this directory. Run the full suite: `npm test`
+- Focused: `npm test -- src/app/api/jokes/top/route.test.ts`. Full suite: `npm test`

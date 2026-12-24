@@ -7,9 +7,10 @@ import { z } from 'zod';
 import { FieldValue } from 'firebase-admin/firestore';
 
 const AddJokeSchema = z.object({
-  text: z.string().min(1).describe('The joke text'),
-  category: z.string().min(1).describe('The category'),
-  source: z.string().optional().describe('Source of the joke'),
+  // Trimmed: the feed filters on the exact category name.
+  text: z.string().trim().min(1).describe('The joke text'),
+  category: z.string().trim().min(1).describe('The category'),
+  source: z.string().trim().optional().describe('Source of the joke'),
 });
 
 // POST /api/jokes/add
@@ -61,9 +62,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ id: jokeRef.id, text, category }, { status: 201 });
   } catch (error) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- adminDb write failures surface as FirebaseError which extends Error but TS can't see `.message` on unknown in this branch.
-    const err = error as any;
-    console.error('Error adding joke:', err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    // Logged only: Admin SDK messages may carry project details.
+    console.error('Error adding joke:', error);
+    return NextResponse.json({ error: 'Could not add the joke.' }, { status: 500 });
   }
 }
