@@ -21,6 +21,8 @@ import { GoogleAuth } from 'google-auth-library';
 const RULES_PATH = path.join(process.cwd(), 'firestore.rules');
 const INDEXES_PATH = path.join(process.cwd(), 'firestore.indexes.json');
 const DATABASE = '(default)';
+/** One API call; without it a stalled connection hangs the deploy forever. */
+const REQUEST_TIMEOUT_MS = 30_000;
 
 export interface Credentials {
   projectId: string;
@@ -69,6 +71,7 @@ async function authedFetch(
       'Content-Type': 'application/json',
     },
     body: init?.body ? JSON.stringify(init.body) : undefined,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const text = await res.text();
   let data: Json = {};
@@ -156,8 +159,13 @@ async function deployRules(
 
 // -------------------------------------------------------------- indexes ----
 
+/**
+ * The API lists every index with the document id (`__name__`) as its last
+ * field, whether or not it was asked for; firestore.indexes.json leaves it out.
+ */
 function fieldSignature(fields: IndexField[]): string {
   return fields
+    .filter((f) => f.fieldPath !== '__name__')
     .map((f) => `${f.fieldPath}:${f.order ?? f.arrayConfig ?? ''}`)
     .join('|');
 }
@@ -166,23 +174,29 @@ async function listDeployedIndexes(
   auth: GoogleAuth,
   projectId: string
 ): Promise<Set<string>> {
-  const res = await authedFetch(
-    auth,
-    `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${DATABASE}/collectionGroups/-/indexes?pageSize=500`
-  );
-  if (res.status !== 200) fail('List indexes', res.status, res.data);
   const existing = new Set<string>();
-  for (const idx of (res.data.indexes as DeployedIndex[] | undefined) ?? []) {
-    existing.add(`${idx.collectionGroup}|${fieldSignature(idx.fields)}`);
-  }
+  let pageToken = '';
+  do {
+    const query = new URLSearchParams({ pageSize: '500', ...(pageToken ? { pageToken } : {}) });
+    const res = await authedFetch(
+      auth,
+      `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${DATABASE}/collectionGroups/-/indexes?${query}`
+    );
+    if (res.status !== 200) fail('List indexes', res.status, res.data);
+    for (const idx of (res.data.indexes as DeployedIndex[] | undefined) ?? []) {
+      existing.add(`${idx.collectionGroup}|${fieldSignature(idx.fields)}`);
+    }
+    pageToken = typeof res.data.nextPageToken === 'string' ? res.data.nextPageToken : '';
+  } while (pageToken);
   return existing;
 }
 
+/** Returns false when the index turned out to exist already. */
 async function createIndex(
   auth: GoogleAuth,
   projectId: string,
   spec: IndexSpec
-): Promise<void> {
+): Promise<boolean> {
   const res = await authedFetch(
     auth,
     `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${DATABASE}/collectionGroups/${spec.collectionGroup}/indexes`,
@@ -198,12 +212,17 @@ async function createIndex(
       },
     }
   );
+  if (res.status === 409) {
+    console.log(`  exists: ${spec.collectionGroup} (${spec.fields.map((f) => f.fieldPath).join(', ')})`);
+    return false;
+  }
   if (res.status !== 200) fail(`Create index on ${spec.collectionGroup}`, res.status, res.data);
   console.log(
     `  building: ${spec.collectionGroup} (${spec.fields
       .map((f) => f.fieldPath)
       .join(', ')}) — async, takes a few minutes`
   );
+  return true;
 }
 
 // ------------------------------------------------------------- exported ----
@@ -271,12 +290,11 @@ export async function deployFirestore(
   );
   if (!checkOnly) {
     for (const spec of missing) {
-      await createIndex(auth, projectId, spec);
+      if (await createIndex(auth, projectId, spec)) result.indexesCreated++;
     }
-    if (missing.length > 0) {
+    if (result.indexesCreated > 0) {
       console.log('Index builds started; queries depending on them work once each leaves BUILDING state.');
     }
-    result.indexesCreated = missing.length;
   }
   return result;
 }

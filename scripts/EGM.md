@@ -42,13 +42,14 @@ evaluation toolkit in a subdirectory. Script tests are picked up by Vitest via t
   is re-fetched and must equal the local file, else `Post-deploy verification failed` is thrown
   (`firestore-deploy.ts:deployFirestore`).
 - Indexes are only created, never deleted or modified. A local index counts as present when
-  `collectionGroup|fieldPath:order-or-arrayConfig|...` matches a deployed index
-  (`firestore-deploy.ts:fieldSignature`, `listDeployedIndexes`). The deployed list is read with
-  `pageSize=500` in a single request.
+  `collectionGroup|fieldPath:order-or-arrayConfig|...` matches a deployed index; the `__name__`
+  field the API adds to every listed index is ignored (`firestore-deploy.ts:fieldSignature`).
+  Every page of the deployed list is read (`listDeployedIndexes`). A create answered with 409
+  counts as present, not as a failure, and is not included in `indexesCreated` (`createIndex`).
 - With `checkOnly: true` no rules or indexes are written and `DeployResult` stays
   `{ rulesChanged: false, indexesCreated: 0 }` (`firestore-deploy.ts:deployFirestore`).
-- Any non-200 Google API response throws `<step> failed (HTTP <status>): <body>`
-  (`firestore-deploy.ts:fail`).
+- Any other non-200 Google API response throws `<step> failed (HTTP <status>): <body>`
+  (`firestore-deploy.ts:fail`). Each request is aborted after 30 s (`REQUEST_TIMEOUT_MS`).
 
 ## Side Effects
 

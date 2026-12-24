@@ -188,6 +188,48 @@ describe('deployFirestore', () => {
     }
   });
 
+  it('recognises deployed indexes as the API lists them, with a trailing __name__ field', async () => {
+    const asListed = wantedIndexes.map((spec) => ({
+      ...asDeployedIndex(spec),
+      fields: [...spec.fields, { fieldPath: '__name__', order: spec.fields.at(-1)!.order ?? 'ASCENDING' }],
+    }));
+    const { calls, fetchMock } = makeFetchMock(localRules, asListed);
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await deployFirestore(CREDS)).toEqual({ rulesChanged: false, indexesCreated: 0 });
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+  });
+
+  it('reads every page of the deployed index list', async () => {
+    const { calls, fetchMock } = makeFetchMock(localRules, []);
+    const all = wantedIndexes.map(asDeployedIndex);
+    vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
+      const u = new URL(String(url));
+      if ((init?.method ?? 'GET') === 'GET' && u.pathname.endsWith('/collectionGroups/-/indexes')) {
+        const second = u.searchParams.get('pageToken') === 'page/2';
+        return new Response(JSON.stringify(second ? { indexes: all.slice(3) } : { indexes: all.slice(0, 3), nextPageToken: 'page/2' }));
+      }
+      return fetchMock(url, init);
+    });
+
+    expect((await deployFirestore(CREDS)).indexesCreated).toBe(0);
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+  });
+
+  it('treats an index that already exists as present and still creates the others', async () => {
+    const { calls, fetchMock } = makeFetchMock(localRules, []);
+    let posts = 0;
+    vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST' && String(url).endsWith('/indexes') && ++posts === 1) {
+        return new Response(JSON.stringify({ error: { code: 409, status: 'ALREADY_EXISTS' } }), { status: 409 });
+      }
+      return fetchMock(url, init);
+    });
+
+    expect((await deployFirestore(CREDS)).indexesCreated).toBe(wantedIndexes.length - 1);
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(wantedIndexes.length - 1);
+  });
+
   it('throws when the deployed ruleset does not match local after the push', async () => {
     const { calls, fetchMock } = makeFetchMock(DRIFTED_RULES, wantedIndexes.map(asDeployedIndex));
     // Break the mock: POSTing a ruleset never actually updates the deployed
