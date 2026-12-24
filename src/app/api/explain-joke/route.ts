@@ -4,6 +4,7 @@ import { explainJoke } from '@/ai/flows/explain-joke-flow';
 import { adminDb } from '@/lib/admin';
 import { verifyRequestAuth } from '@/lib/auth';
 import { rateLimit, rateLimitKeyFor } from '@/lib/rateLimit';
+import type { DocumentReference } from 'firebase-admin/firestore';
 import { z } from 'zod';
 
 /**
@@ -12,6 +13,12 @@ import { z } from 'zod';
  * `@/lib/rateLimit`.
  */
 const RATE_LIMIT = { limit: 20, windowMs: 5 * 60_000 };
+
+/** Seconds the hosting platform may keep this route alive. */
+export const maxDuration = 60;
+
+/** A stalled model stream is ended here, before `maxDuration` kills the route. */
+const EXPLANATION_TIMEOUT_MS = 50_000;
 
 // Only the joke id is accepted: the text that gets explained (and persisted) is
 // always read from Firestore, so a caller can't have the model explain — and
@@ -25,8 +32,21 @@ const RATE_LIMIT = { limit: 20, windowMs: 5 * 60_000 };
 // the fix prescribed by audit §1.3; add an owner check only if explanations
 // later become caller-influenced.
 const ExplainJokeInputSchema = z.object({
-  jokeId: z.string().min(1).describe('The id of the joke to be explained.'),
+  // No slash: Firestore would read the value as a path below `jokes`.
+  jokeId: z.string().regex(/^[^/]+$/).describe('The id of the joke to be explained.'),
 });
+
+/**
+ * Saves the explanation unless the joke was deleted or its text was edited
+ * while the model was writing: the stored text would then be explained by an
+ * answer about the old one.
+ */
+async function saveExplanation(jokeRef: DocumentReference, explainedText: string, explanation: string): Promise<void> {
+  await adminDb.runTransaction(async tx => {
+    const current = await tx.get(jokeRef);
+    if (current.exists && current.get('text') === explainedText) tx.update(jokeRef, { explanation });
+  });
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -53,7 +73,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const body = await request.json();
+    let body: unknown;
+    try { body = await request.json(); } catch {
+      return NextResponse.json({ error: 'Invalid input' }, { status: 400 });
+    }
     const parsedInput = ExplainJokeInputSchema.safeParse(body);
 
     if (!parsedInput.success) {
@@ -74,54 +97,61 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Joke has no text to explain' }, { status: 422 });
     }
 
+    // The caller already left: don't pay for an answer nobody reads.
+    if (request.signal.aborted) return new NextResponse(null, { status: 499 });
+
     const sourceStream = await explainJoke({ jokeText: storedText });
+    const reader = sourceStream.getReader();
     const decoder = new TextDecoder();
     const encoder = new TextEncoder();
     let fullExplanation = '';
+    let disconnected = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     // Preserve live streaming while retaining the complete response for persistence.
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
-        const reader = sourceStream.getReader();
-        let streamClosed = false;
+        const deadline = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Explanation timed out')), EXPLANATION_TIMEOUT_MS);
+        });
+        const forward = (chunk: string) => {
+          if (!chunk) return;
+          fullExplanation += chunk;
+          controller.enqueue(encoder.encode(chunk));
+        };
 
         try {
           while (true) {
-            const { done, value } = await reader.read();
-            if (done) {
-              break;
-            }
-
-            const chunk = decoder.decode(value, { stream: true });
-            fullExplanation += chunk;
-            controller.enqueue(encoder.encode(chunk));
+            const { done, value } = await Promise.race([reader.read(), deadline]);
+            // Cancelling the reader also ends the read above with `done`, so
+            // check first: a partial explanation must not be saved.
+            if (disconnected) return;
+            if (done) break;
+            forward(decoder.decode(value, { stream: true }));
           }
-
-          const trailingChunk = decoder.decode();
-          if (trailingChunk) {
-            fullExplanation += trailingChunk;
-            controller.enqueue(encoder.encode(trailingChunk));
-          }
+          forward(decoder.decode());
+          clearTimeout(timer);
 
           if (fullExplanation.trim().length > 0) {
             try {
-              // `update` (not `set`) so a joke deleted mid-stream is not
-              // resurrected as a stub document.
-              await jokeRef.update({ explanation: fullExplanation });
+              await saveExplanation(jokeRef, storedText, fullExplanation);
             } catch (error) {
               console.warn('Failed to persist AI joke explanation:', error);
             }
           }
-
-          controller.close();
-          streamClosed = true;
+          if (!disconnected) controller.close();
         } catch (error) {
-          if (!streamClosed) {
-            controller.error(error);
-          }
+          console.error('Joke explanation stream failed:', error);
+          controller.error(error);
+          reader.cancel(error).catch(() => {});
         } finally {
-          reader.releaseLock();
+          clearTimeout(timer);
         }
+      },
+      cancel(reason) {
+        disconnected = true;
+        clearTimeout(timer);
+        return reader.cancel(reason);
       },
     });
 
@@ -133,16 +163,8 @@ export async function POST(request: NextRequest) {
     });
 
   } catch (error) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TS 4.4 catch-unknown narrows poorly with Firebase/HTTP error unions here; any keeps the existing Error-extraction logic working unchanged.
-    const err = error as any;
-    console.error('API Error explaining joke:', err);
-    let errorMessage = 'Failed to get joke explanation.';
-    if (error instanceof Error) {
-      errorMessage = error.message;
-    }
-    return NextResponse.json(
-      { error: errorMessage },
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    // Logged only: provider and Admin SDK messages may carry project details.
+    console.error('API Error explaining joke:', error);
+    return NextResponse.json({ error: 'Failed to get joke explanation.' }, { status: 500 });
   }
 }
