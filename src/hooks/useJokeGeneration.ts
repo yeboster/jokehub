@@ -30,6 +30,7 @@ export function useJokeGeneration(user: { getIdToken(): Promise<string> }, onGen
   const [progressModel, setProgressModel] = useState<string | null>(null);
   const [requestId, setRequestId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cancelled, setCancelled] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const mounted = useRef(true);
   const sequence = useRef(0);
@@ -67,6 +68,7 @@ export function useJokeGeneration(user: { getIdToken(): Promise<string> }, onGen
     setProgressModel(null);
     setRequestId(null);
     setError(null);
+    setCancelled(false);
     setElapsedSeconds(0);
     try {
       const idToken = await user.getIdToken();
@@ -120,5 +122,19 @@ export function useJokeGeneration(user: { getIdToken(): Promise<string> }, onGen
     }
   }, [user, toast]);
 
-  return { generate, isGenerating, progressStage, progressModel, requestId, error, elapsedSeconds };
+  /** Stops the running request. Its late results are ignored like those of an unmounted page. */
+  const cancel = useCallback(() => {
+    const operation = generation.current;
+    if (!operation) return;
+    generation.current = null;
+    operation.controller.abort();
+    setIsGenerating(false);
+    setProgressStage(null);
+    setProgressModel(null);
+    setRequestId(null);
+    setElapsedSeconds(0);
+    setCancelled(true);
+  }, []);
+
+  return { generate, cancel, cancelled, isGenerating, progressStage, progressModel, requestId, error, elapsedSeconds };
 }

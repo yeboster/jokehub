@@ -666,3 +666,76 @@ describe('short batches', () => {
     expect(buttons().some(el => el.textContent?.includes('more'))).toBe(false);
   });
 });
+
+describe('cancelling, keyboard and focus while generating', () => {
+  const topicField = () => container.querySelector('#ai-topic-hint-page') as HTMLInputElement;
+  it('cancels a running generation: aborts, says so, ignores the late result and can start again', async () => {
+    const pending = deferred<ReturnType<typeof response>>(); mocks.fetch.mockReturnValueOnce(pending.promise);
+    await render(); await generate();
+    const cancel = button('Cancel'); cancel.focus();
+    await settle(() => cancel.click());
+    expect(mocks.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Generation cancelled.');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(document.activeElement).toBe(button('Generate 3 jokes'));
+    await settle(() => pending.resolve(response(batch(99))));
+    expect(container.textContent).not.toContain('batch 99');
+    expect(mocks.toast).not.toHaveBeenCalled();
+    await generate();
+    expect(card('batch 1 joke 0')).toBeTruthy();
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('');
+    expect(buttons().some(el => el.textContent?.includes('Cancel'))).toBe(false);
+  });
+  it('cancelling before the sign-in token arrives sends no request', async () => {
+    const token = deferred<string>(); mocks.auth.user = user('a', () => token.promise);
+    await render(); await generate();
+    await settle(() => button('Cancel').click());
+    await settle(() => token.resolve('late'));
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+  it('keeps focus on Generate during a run, and returns it there when Cancel goes away', async () => {
+    const first = deferred<ReturnType<typeof response>>(); mocks.fetch.mockReturnValueOnce(first.promise);
+    await render();
+    const generateButton = button('Generate'); generateButton.focus();
+    await generate();
+    expect(generateButton.disabled).toBe(false);
+    expect(generateButton.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(generateButton);
+    await settle(() => generateButton.click());
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    button('Cancel').focus();
+    await settle(() => first.resolve(response(batch(1))));
+    expect(document.activeElement).toBe(generateButton);
+    expect(generateButton.getAttribute('aria-disabled')).toBeNull();
+  });
+  it.each([
+    ['Try again', () => mocks.fetch.mockResolvedValueOnce(response({ error: 'failed' }, false))],
+    ['Generate 1 more', () => mocks.fetch.mockResolvedValueOnce(response(batch(1, 2)))],
+  ])('%s moves focus to the generate button instead of losing it', async (label, first) => {
+    first();
+    await render(); await generate();
+    mocks.fetch.mockReturnValueOnce(new Promise(() => {}));
+    const pressed = button(label); pressed.focus();
+    await settle(() => pressed.click());
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(button('Generating'));
+  });
+  it('generates on Enter in the topic field, but not while composing text, and keeps the field focused', async () => {
+    mocks.fetch.mockReturnValueOnce(new Promise(() => {}));
+    await render(); topicField().focus();
+    expect(topicField().maxLength).toBe(500);
+    await settle(() => topicField().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true })));
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    await settle(() => topicField().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(topicField().disabled).toBe(false);
+    expect(topicField().readOnly).toBe(true);
+    expect(document.activeElement).toBe(topicField());
+  });
+  it('shows no elapsed time for batches restored from an earlier visit', async () => {
+    await render(); await generate();
+    await settle(() => root.unmount()); root = createRoot(container); await render();
+    expect(card('batch 1 joke 0')).toBeTruthy();
+    expect(container.textContent).not.toContain('Elapsed');
+  });
+});

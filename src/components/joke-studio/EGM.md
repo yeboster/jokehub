@@ -22,7 +22,7 @@ Every component file has `"use client"`.
 - `GeneratedJokeCard.tsx`: default `GeneratedJokeCard`. Props: `joke: StudioJoke`, `position`, `inSamples`, `addingSample`, `editLocked`, `onSave`, `onEdit`, `onVote`, `onReason`, `onAddSample`.
 - `GenerationControls.tsx`:
   - `STUDIO_COUNTS = [3, 5] as const` and type `StudioCount`.
-  - Default `GenerationControls`: controlled props for `model`, `temperature`, `topicHint`, `mode`, `count` and `useTasteProfile`, each with an `on*Change` callback, plus `isGenerating` and `onGenerate`.
+  - Default `GenerationControls`: controlled props for `model`, `temperature`, `topicHint`, `mode`, `count` and `useTasteProfile`, each with an `on*Change` callback, plus `isGenerating`, `onGenerate`, `onCancel` and `generateButtonRef`.
 - `SamplesPanel.tsx`: default `SamplesPanel`. Props: `samples: JokeSamplesApi`, a type from `@/hooks/useJokeSamples`.
 - `TastePanel.tsx`: default `TastePanel`. Props: `feedback: GenerationFeedbackApi` (a type from `@/hooks/useGenerationFeedback`), `onRemoved(item)`, `onReset()`.
 
@@ -42,7 +42,9 @@ Every component file has `"use client"`.
   - After Add sample, focus moves to the "In samples" marker when the joke is in samples, and back to the button otherwise. [GeneratedJokeCard.tsx:focusAfterSave, focusAfterSample]
 - Card reason field: `ReasonField` renders only when `joke.vote` is set, with `maxLength = TASTE_LIMITS.reasonChars`. Enter or blur submits it, but only when `draft.trim() !== (joke.reason ?? '')` [GeneratedJokeCard.tsx:ReasonField].
 - Generation controls:
-  - Every control is disabled while `isGenerating`.
+  - Every control is disabled while `isGenerating`, except two that keep keyboard focus: the topic input is `readOnly`, and Generate is `aria-disabled` and ignores clicks.
+  - "Cancel generation" is mounted only while `isGenerating`. If it has focus when it unmounts, focus moves to Generate.
+  - Enter in the topic input calls `onGenerate`, except while composing text (IME). The input is capped at `JOKE_GENERATION_LIMITS.topicHintChars`.
   - The temperature `Slider` uses `min=0`, `max=2`, `step=0.1` and `thumbLabel="Creativity (temperature)"`.
   - The count radio maps `'5'` to 5 and any other value to 3.
   - Model options come from `GEMINI_MODEL_CATALOG`; the trigger shows `getModelInfo(model).label` and the description line shows `getModelInfo(model).description` (`@/ai/models`). [GenerationControls.tsx]

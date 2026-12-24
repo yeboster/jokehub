@@ -1,6 +1,7 @@
 "use client";
 
-import { Wand2 } from 'lucide-react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { Wand2, X } from 'lucide-react';
 import { GEMINI_MODEL_CATALOG, getModelInfo, type GeminiModel } from '@/ai/models';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,7 +10,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
-import type { JokeMode } from '@/lib/jokeGenerationContract';
+import { JOKE_GENERATION_LIMITS, type JokeMode } from '@/lib/jokeGenerationContract';
 
 export const STUDIO_COUNTS = [3, 5] as const;
 export type StudioCount = (typeof STUDIO_COUNTS)[number];
@@ -21,10 +22,27 @@ type Props = {
   mode: JokeMode; onModeChange: (value: JokeMode) => void;
   count: StudioCount; onCountChange: (value: StudioCount) => void;
   useTasteProfile: boolean; onUseTasteProfileChange: (value: boolean) => void;
-  isGenerating: boolean; onGenerate: () => void;
+  isGenerating: boolean; onGenerate: () => void; onCancel: () => void;
+  generateButtonRef: RefObject<HTMLButtonElement>;
 };
 
-export default function GenerationControls(props: Props) {
+/** Mounted only while generating; hands focus back to Generate when it goes away. */
+function CancelButton({ onCancel, returnFocus }: { onCancel: () => void; returnFocus: RefObject<HTMLButtonElement> }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const node = button.current;
+    const target = returnFocus.current;
+    // Runs before the node is removed, so it still knows whether it had focus.
+    return () => { if (document.activeElement === node) target?.focus(); };
+  }, [returnFocus]);
+  return (
+    <Button ref={button} type="button" variant="outline" onClick={onCancel} className="w-full">
+      <X className="mr-2 h-4 w-4" /> Cancel generation
+    </Button>
+  );
+}
+
+export default function GenerationControls({ generateButtonRef, ...props }: Props) {
   const { isGenerating: disabled } = props;
   return (
     <div className="space-y-6">
@@ -82,8 +100,16 @@ export default function GenerationControls(props: Props) {
           placeholder="e.g., animals, space"
           value={props.topicHint}
           onChange={event => props.onTopicHintChange(event.target.value)}
-          disabled={disabled}
-          className="mt-1"
+          onKeyDown={event => {
+            // Enter also confirms IME text; that must not start a paid request.
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (!disabled) props.onGenerate();
+          }}
+          maxLength={JOKE_GENERATION_LIMITS.topicHintChars}
+          // Read-only, not disabled, so Enter does not drop keyboard focus.
+          readOnly={disabled}
+          className="mt-1 read-only:cursor-not-allowed read-only:opacity-50"
         />
       </div>
 
@@ -140,10 +166,20 @@ export default function GenerationControls(props: Props) {
         />
       </div>
 
-      <Button onClick={props.onGenerate} disabled={disabled} className="w-full">
-        <Wand2 className="mr-2 h-4 w-4" />
-        {disabled ? 'Generating…' : `Generate ${props.count} jokes`}
-      </Button>
+      <div className="space-y-2">
+        {/* `aria-disabled`, not `disabled`: a disabled button loses keyboard
+            focus, and this one is pressed again after every batch. */}
+        <Button
+          ref={generateButtonRef}
+          onClick={() => { if (!disabled) props.onGenerate(); }}
+          aria-disabled={disabled || undefined}
+          className="w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        >
+          <Wand2 className="mr-2 h-4 w-4" />
+          {disabled ? 'Generating…' : `Generate ${props.count} jokes`}
+        </Button>
+        {disabled && <CancelButton onCancel={props.onCancel} returnFocus={generateButtonRef} />}
+      </div>
     </div>
   );
 }

@@ -143,6 +143,8 @@ function JokeStudio({ user }: { user: User }) {
     setExpanded({ [batch.id]: true, ...(focusedBatch ? { [focusedBatch]: true } : {}) });
   });
 
+  // The buttons that start a run elsewhere disappear or disable; focus moves here.
+  const generateButton = useRef<HTMLButtonElement>(null);
   const mounted = useRef(true);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -186,8 +188,14 @@ function JokeStudio({ user }: { user: User }) {
   };
   const handleGenerate = () => startGeneration({ topicHint: topicHint.trim(), mode, count });
   // The short batch's own topic and style: the controls may have changed since.
-  const handleGenerateMissing = (batch: StudioBatch, missing: number) =>
+  const handleGenerateMissing = (batch: StudioBatch, missing: number) => {
+    generateButton.current?.focus();
     startGeneration({ topicHint: batch.topicHint, mode: batch.mode, count: missing });
+  };
+  const handleRetry = () => {
+    generateButton.current?.focus();
+    handleGenerate();
+  };
 
   const currentFeedback = (joke: StudioJoke): CardFeedback =>
     desiredFeedback.current.get(joke.id) ?? { vote: joke.vote, reason: joke.reason, saved: savedAsGenerated(joke) };
@@ -352,7 +360,7 @@ function JokeStudio({ user }: { user: User }) {
     ? progressStage
       ? `${GENERATION_STAGE_LABELS[progressStage]}…${progressModel ? ` (${modelLabel(progressModel)})` : ''}`
       : 'Connecting securely…'
-    : '';
+    : generation.cancelled ? 'Generation cancelled.' : '';
 
   return (
     /*
@@ -412,14 +420,16 @@ function JokeStudio({ user }: { user: User }) {
                   mode={mode} onModeChange={setMode}
                   count={count} onCountChange={setCount}
                   useTasteProfile={useTasteProfile} onUseTasteProfileChange={setUseTasteProfile}
-                  isGenerating={isGenerating} onGenerate={handleGenerate}
+                  isGenerating={isGenerating} onGenerate={handleGenerate} onCancel={generation.cancel}
+                  generateButtonRef={generateButton}
                 />
 
                 {/* Always in the DOM so it is a live region *before* the text
                     changes — a role="status" that mounts with its message
                     already inside it does not announce. */}
                 <div role="status" aria-live="polite" className="text-sm text-center text-muted-foreground">{statusText}</div>
-                {(isGenerating || generationError || batches.length > 0) && (
+                {/* Only about a run of this visit, not batches restored from an earlier one. */}
+                {(isGenerating || generationError || requestId || elapsedSeconds > 0) && (
                   <div className="space-y-1 text-center text-xs text-muted-foreground">
                     <p>Elapsed: {elapsedSeconds}s</p>
                     {requestId && <p className="break-all">Request ID: <code className="select-all">{requestId}</code></p>}
@@ -430,7 +440,7 @@ function JokeStudio({ user }: { user: User }) {
                     <p className="font-medium">Couldn&apos;t generate jokes</p>
                     <p className="text-sm">{generationError}</p>
                     {requestId && <p className="text-xs break-all">Request ID: <code className="select-all">{requestId}</code></p>}
-                    <Button variant="outline" onClick={handleGenerate} disabled={isGenerating}>Try again</Button>
+                    <Button variant="outline" onClick={handleRetry} disabled={isGenerating}>Try again</Button>
                   </div>
                 )}
 

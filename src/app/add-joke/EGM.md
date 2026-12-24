@@ -33,6 +33,8 @@ The `/add-joke` route, called the "joke studio" in the UI. It has a manual add-j
 - When the server reports feedback removed or reset, the matching cards' local votes and reasons are cleared (`forgetFeedback`).
 - The generation status live region (`role="status"`) is always mounted, so text changes are announced.
 - "Generate N more" on a short batch reuses that batch's topic and mode with the current model, temperature and taste switch. It leaves the controls unchanged.
+- "Try again" and "Generate N more" move focus to the Generate button, because they disappear or disable once a run starts.
+- The elapsed time and request ID show only for a run of the current visit, not for restored batches.
 - DOM order is form, AI assistant, samples, feedback. A phone shows that order; from `lg` up the grid places samples and feedback under the form, beside the assistant.
 - Framer-motion animations run under `MotionConfig reducedMotion="user"`.
 
