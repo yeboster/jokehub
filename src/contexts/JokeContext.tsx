@@ -3,13 +3,14 @@
 
 import type { Joke, Category, UserRating } from '@/lib/types';
 import type React from 'react';
-import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from './AuthContext';
 import * as jokeService from '@/services/jokeService';
 import * as categoryService from '@/services/categoryService';
 import * as ratingService from '@/services/ratingService';
 import { DEFAULT_FILTERS } from '@/lib/jokeFilters';
+import { reuseCasing } from '@/lib/text';
 import type { QueryDocumentSnapshot } from 'firebase/firestore';
 
 export type FilterParams = jokeService.FilterParams;
@@ -285,6 +286,11 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [user, toast]
   );
 
+  // Every write goes through `reuseCasing` against these: generated jokes and
+  // CSV rows bring their own category names, which the combobox never sees.
+  // Same source and order as `useUserCategories`, so both pick the same casing.
+  const knownCategories = useMemo(() => (categories ?? []).map((category) => category.name), [categories]);
+
   // No list reload: the mounted page owns its list. A brand-new joke can't be
   // spliced into a filtered, paginated list without re-running the query
   // (nothing here knows whether it matches the active filters); /jokes
@@ -294,23 +300,30 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (newJokeData: { text: string; category: string; source?: string; funnyRate?: number }) => {
        if (!user) throw new Error("User not authenticated for adding joke.");
        return handleApiCall(
-         () => jokeService.addJoke(newJokeData, user.uid),
+         () => jokeService.addJoke({ ...newJokeData, category: reuseCasing(newJokeData.category, knownCategories) }, user.uid),
          null
        );
     },
-    [handleApiCall, user]
+    [handleApiCall, user, knownCategories]
   );
 
   const importJokes = useCallback(
     (importedJokesData: Omit<Joke, 'id' | 'used' | 'dateAdded' | 'userId'>[]) => {
       if (!user) throw new Error("User not authenticated for importing jokes.");
+      // Names new to the user follow the first casing in the file.
+      const known = [...knownCategories];
+      const jokesToImport = importedJokesData.map((joke) => {
+        const category = reuseCasing(joke.category, known);
+        if (!known.includes(category)) known.push(category);
+        return { ...joke, category };
+      });
       // No success toast and no list reload: csv-import owns the reporting
       // (its per-row accounting toast names imported vs. skipped rows, which a
       // bare "Processed N jokes." would pre-empt and contradict), and /manage
       // renders no joke list to refresh.
-      return handleApiCall(() => jokeService.importJokes(importedJokesData, user.uid), null)!;
+      return handleApiCall(() => jokeService.importJokes(jokesToImport, user.uid), null)!;
     },
-    [handleApiCall, user]
+    [handleApiCall, user, knownCategories]
   );
 
   const toggleUsed = useCallback(
@@ -345,20 +358,22 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   
   const updateJoke = useCallback(
-    async (jokeId: string, updatedData: Partial<Omit<Joke, 'id' | 'dateAdded' | 'userId' | 'keywords'>>) => {
+    async (jokeId: string, changes: Partial<Omit<Joke, 'id' | 'dateAdded' | 'userId' | 'keywords'>>) => {
       if (!user) throw new Error("User not authenticated for updating joke.");
+      const updatedData = changes.category === undefined
+        ? changes
+        : { ...changes, category: reuseCasing(changes.category, knownCategories) };
       await handleApiCall(
         () => jokeService.updateJoke(jokeId, updatedData, user.uid),
         { title: 'Joke saved', description: 'Your changes are live.' }
       );
       // Patch the one joke that changed instead of refetching the whole list
-      // (as `toggleUsed` does). Category casing may be normalized server-side;
-      // the next fetch reconciles that.
+      // (as `toggleUsed` does).
       setJokes((prevJokes) =>
         prevJokes ? prevJokes.map((j) => (j.id === jokeId ? { ...j, ...updatedData } : j)) : null
       );
     },
-    [handleApiCall, user]
+    [handleApiCall, user, knownCategories]
   );
 
   const deleteJoke = useCallback(

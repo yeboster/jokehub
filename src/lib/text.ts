@@ -28,3 +28,14 @@ export const MAX_SEARCH_TOKENS = 10;
 export function generateSearchTokens(search: string): string[] {
   return generateKeywords(search).slice(0, MAX_SEARCH_TOKENS);
 }
+
+/**
+ * The first name in `existing` that differs from `name` only by casing or
+ * outer spaces, else `name` unchanged. Firestore matches category names
+ * exactly, so "animals" next to "Animals" would be a second category that the
+ * feed's category filter never finds.
+ */
+export function reuseCasing(name: string, existing: readonly string[]): string {
+  const key = name.trim().toLowerCase();
+  return (key && existing.find(entry => entry.trim().toLowerCase() === key)) || name;
+}

@@ -76,7 +76,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - Types: `RatingRange`, `UnratedBucket`, and `CommunityRatingBucket`.
   - Functions: `isUnratedBucket`, `communityRatingBucket(stars)`, `matchesCommunityRatingBucket(bucket, joke)`, and `ratingBucketLabel(stars)`.
 - `ratingFilterDegrade.ts`: `shouldDegradeRatingFilter(error, filters)` decides when to drop the rating filter from the query (see Invariants).
-- `text.ts`: `generateKeywords(text)`, `generateSearchTokens(search)`, and `MAX_SEARCH_TOKENS` (`10`).
+- `text.ts`: `generateKeywords(text)`, `generateSearchTokens(search)`, `MAX_SEARCH_TOKENS` (`10`), and `reuseCasing(name, existing)`, which returns the first existing name equal but for casing and outer spaces, else `name`.
 
 ### UI copy, accessibility, and navigation helpers
 - `feedAnnounce.ts`: `FeedCountSnapshot`, `FeedSnapshot`, `describeFeedAppend`, `describeFeedStatus`, and `describeFeedTally`.

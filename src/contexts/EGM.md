@@ -57,6 +57,7 @@ Client-side React context providers (`"use client"`) for authentication and joke
 - Signed-out callers:
   - `addJoke`, `importJokes`, `toggleUsed`, `updateJoke`, `deleteJoke`, and `submitUserRating` throw `Error("User not authenticated ...")` before calling `handleApiCall`. `addJoke` and `importJokes` are non-async and throw synchronously; the others are `async`, so the error surfaces as a rejected promise.
   - `handleApiCall` also checks for a user. When there is none, it shows a "Sign in required" toast and returns `undefined`.
+- `addJoke`, `importJokes` and `updateJoke` replace a category name with the user's existing category that differs only by casing or outer spaces (`reuseCasing` in `src/lib/text.ts`). Imported names new to the user follow the first casing in the file. While categories are still loading, names pass through unchanged.
 - `handleApiCall` shows exactly one success toast when `success` is non-null. `addJoke`, `importJokes`, and `submitUserRating` pass `null`, so their callers announce success.
 - `handleApiCall` re-throws errors. It shows no error toast when the message contains `Category name cannot be empty` or `permission denied`.
 - `getJokeById` returns `null` only when the joke does not exist. A failed read is logged with `console.error` and rethrown, with no toast, so the calling page shows its own failure state.
@@ -80,7 +81,7 @@ Client-side React context providers (`"use client"`) for authentication and joke
 
 ## Verification
 
-- `JokeContext.test.tsx` covers `getJokeById` (missing joke vs. failed read). Focused: `npm test -- src/contexts/JokeContext.test.tsx`.
+- `JokeContext.test.tsx` covers `getJokeById` (missing joke vs. failed read) and category casing on writes. Focused: `npm test -- src/contexts/JokeContext.test.tsx`.
 - Test files that reference these modules: `src/app/add-joke/page.test.tsx`, `src/app/edit-joke/[jokeId]/page.test.tsx`, `src/components/add-joke-form.test.tsx`, `src/components/csv-import.test.tsx`, and `src/components/jokes/JokeFilterDialog.test.tsx`.
 - Run: `npm test`
 - Focused: `npm test -- src/components/add-joke-form.test.tsx`
