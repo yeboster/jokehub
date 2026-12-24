@@ -360,10 +360,13 @@ function JokeStudio({ user }: { user: User }) {
     <MotionConfig reducedMotion="user">
       <div className="container mx-auto px-4 py-8 sm:px-6 md:py-12">
         <Header title="Craft a New Joke" />
-        <div className="grid lg:grid-cols-3 gap-8 max-w-6xl mx-auto">
+        {/* One column on a phone, in DOM order: the samples and feedback lists
+            can run to dozens of items, so they come after the assistant. On
+            large screens they sit under the form, beside the assistant. */}
+        <div className="grid gap-8 lg:grid-cols-3 lg:grid-rows-[auto_1fr] lg:gap-y-6 max-w-6xl mx-auto">
 
-          {/* Left column: form, then samples and what the AI learns */}
-          <div className="lg:col-span-1 flex flex-col gap-6">
+          {/* Left column, top: the form */}
+          <div className="flex flex-col gap-6">
             <Card>
               <CardHeader>
                 <CardTitle as="h2" className="flex items-center">
@@ -384,13 +387,10 @@ function JokeStudio({ user }: { user: User }) {
             <Button variant="outline" onClick={() => router.push('/jokes')} className="w-full">
               <ArrowLeft className="mr-2 h-4 w-4" /> Back to Jokes List
             </Button>
-
-            <SamplesPanel samples={samples} />
-            <TastePanel feedback={feedback} onRemoved={handleFeedbackRemoved} onReset={handleFeedbackReset} />
           </div>
 
           {/* Right column: AI assistant and batches */}
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-2 lg:col-start-2 lg:row-span-2 lg:row-start-1">
             <Card>
               <CardHeader>
                 <CardTitle as="h2" className="flex items-center">
@@ -473,6 +473,12 @@ function JokeStudio({ user }: { user: User }) {
                 )}
               </CardContent>
             </Card>
+          </div>
+
+          {/* Left column, below the form: samples and what the AI learns */}
+          <div className="flex flex-col gap-6 lg:col-start-1 lg:row-start-2">
+            <SamplesPanel samples={samples} />
+            <TastePanel feedback={feedback} onRemoved={handleFeedbackRemoved} onReset={handleFeedbackReset} />
           </div>
         </div>
       </div>

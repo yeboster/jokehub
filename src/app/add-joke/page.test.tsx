@@ -628,3 +628,9 @@ describe('leaving the studio while a save is in flight', () => {
     expect(container.querySelector('li[data-studio-joke]')).toBeNull();
   });
 });
+
+it('puts the AI assistant before the samples and feedback lists, which can be long on a phone', async () => {
+  await render();
+  const headings = [...container.querySelectorAll('h2')].map(el => el.textContent?.trim());
+  expect(headings).toEqual(['Your New Joke', 'AI Assistant', 'Samples', 'What the AI learns']);
+});
