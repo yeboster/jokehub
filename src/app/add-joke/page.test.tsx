@@ -21,11 +21,13 @@ vi.mock('@/services/tasteService', () => mocks.taste);
 // The real form is covered by its own suite; here it only reports what the page gives it.
 vi.mock('@/components/add-joke-form', async () => {
   const { useEffect } = await import('react');
-  return { default: function MockForm({ prefill, onAddJoke, onPrefillApplied }: { prefill?: { key: string; text: string } | null; onAddJoke: (data: unknown) => Promise<void>; onPrefillApplied?: (key: string) => void }) {
+  return { default: function MockForm({ prefill, onAddJoke, onPrefillApplied, initialDraft, onDraftChange }: { initialDraft?: { text: string } | null; onDraftChange?: (values: unknown) => void; prefill?: { key: string; text: string } | null; onAddJoke: (data: unknown) => Promise<void>; onPrefillApplied?: (key: string) => void }) {
     useEffect(() => { if (prefill && mocks.acceptPrefill) onPrefillApplied?.(prefill.key); }, [prefill, onPrefillApplied]);
     return (
     <div>
       <div data-prefill>{prefill?.text ?? ''}</div>
+      <div data-draft>{initialDraft?.text ?? ''}</div>
+      <button type="button" onClick={() => onDraftChange?.(mocks.formData)}>Mock form type</button>
       <button type="button" onClick={() => { onAddJoke(mocks.formData).then(() => mocks.formResult('resolved'), error => mocks.formResult('rejected', error)); }}>Mock form save</button>
     </div>
     );
@@ -737,5 +739,49 @@ describe('cancelling, keyboard and focus while generating', () => {
     await settle(() => root.unmount()); root = createRoot(container); await render();
     expect(card('batch 1 joke 0')).toBeTruthy();
     expect(container.textContent).not.toContain('Elapsed');
+  });
+});
+
+describe('unsaved form text', () => {
+  const leave = async () => { await settle(() => root.unmount()); root = createRoot(container); };
+  const draft = () => container.querySelector('[data-draft]')?.textContent;
+  it('comes back for the same user after leaving the studio, and sign-out drops it', async () => {
+    await render();
+    await settle(() => button('Mock form type').click());
+    await leave(); await render();
+    expect(draft()).toBe('typed joke');
+    mocks.auth.user = user('b'); await render();
+    expect(draft()).toBe('');
+    mocks.auth.user = null; await render();
+    expect(Object.keys(sessionStorage)).toEqual([]);
+    mocks.auth.user = user('a'); await render();
+    expect(draft()).toBe('');
+  });
+  it('stays linked to the generated card it edits', async () => {
+    mocks.add.mockResolvedValueOnce('edited-1');
+    await render(); await generate();
+    await settle(() => button('Edit', card('batch 1 joke 0')).click());
+    mocks.formData = { text: 'batch 1 joke 0, but better', category: 'Work', source: 'AI Assistant' };
+    await settle(() => button('Mock form type').click());
+    await leave(); await render();
+    expect(draft()).toBe('batch 1 joke 0, but better');
+    expect(container.textContent).toContain('Editing a generated joke');
+    await settle(() => button('Mock form save').click());
+    expect(card('batch 1 joke 0').querySelector('a')?.getAttribute('href')).toBe('/joke/edited-1');
+  });
+  it.each([
+    ['succeeds', '', (save: ReturnType<typeof deferred<string>>) => save.resolve('manual-1')],
+    ['fails', 'typed joke', (save: ReturnType<typeof deferred<string>>) => save.reject(new Error('offline'))],
+  ])('after leaving mid-save, a save that %s leaves the draft %j', async (_name, expected, finish) => {
+    const pending = deferred<string>(); mocks.add.mockReturnValueOnce(pending.promise);
+    await render();
+    await settle(() => button('Mock form type').click());
+    await settle(() => button('Mock form save').click());
+    await leave(); await render();
+    expect(draft()).toBe('');
+    await leave();
+    await settle(() => finish(pending));
+    await render();
+    expect(draft()).toBe(expected);
   });
 });

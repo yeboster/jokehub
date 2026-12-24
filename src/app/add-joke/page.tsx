@@ -10,7 +10,7 @@ import type { User } from 'firebase/auth';
 import { useAuth } from '@/contexts/AuthContext';
 import { useJokes } from '@/contexts/JokeContext';
 import Header from '@/components/header';
-import AddJokeForm, { type JokeFormPrefill, type JokeFormValues } from '@/components/add-joke-form';
+import AddJokeForm, { type JokeFormDraft, type JokeFormPrefill, type JokeFormValues } from '@/components/add-joke-form';
 import PageLoading from '@/components/PageLoading';
 import GenerationControls, { type StudioCount } from '@/components/joke-studio/GenerationControls';
 import GeneratedBatch, { modelLabel } from '@/components/joke-studio/GeneratedBatch';
@@ -28,7 +28,7 @@ import { useRememberedModel } from '@/hooks/useRememberedModel';
 import { useStudioBatches } from '@/hooks/useStudioBatches';
 import { normalizeJokeKey, type JokeMode } from '@/lib/jokeGenerationContract';
 import { GENERATION_STAGE_LABELS } from '@/lib/generationProgress';
-import { clearAllStoredBatches, recentGeneratedHistory, savesInFlight, sessionStorageOrNull, studioId, type StudioBatch, type StudioJoke } from '@/lib/studioBatches';
+import { clearAllStoredBatches, readStoredDraft, recentGeneratedHistory, savesInFlight, sessionStorageOrNull, studioDraftKey, studioId, writeStoredDraft, type StudioBatch, type StudioJoke } from '@/lib/studioBatches';
 import type { FeedbackUpsertInput, FeedbackVote } from '@/lib/tasteProfile';
 
 const AI_SOURCE = 'AI Assistant';
@@ -45,7 +45,7 @@ function batchContext(batch: Pick<StudioBatch, 'mode' | 'model' | 'topicHint' | 
 
 export default function AddJokePage() {
   const { user, loading } = useAuth();
-  // Signing out on this page drops the batches kept in this tab.
+  // Signing out on this page drops the batches and form draft kept in this tab.
   const signedIn = useRef(false);
   useEffect(() => {
     if (user) signedIn.current = true;
@@ -99,6 +99,9 @@ function AddJokeSession() {
 }
 
 type EditLink = { jokeId: string; batch: Pick<StudioBatch, 'mode' | 'model' | 'topicHint' | 'requestId'> };
+function editLinkFor(batch: StudioBatch, joke: StudioJoke): EditLink {
+  return { jokeId: joke.id, batch: { mode: batch.mode, model: batch.model, topicHint: batch.topicHint, requestId: batch.requestId } };
+}
 /** What the server should hold for one card's generated text. */
 type CardFeedback = { vote: FeedbackVote | null; reason?: string; saved: boolean };
 
@@ -119,10 +122,16 @@ function JokeStudio({ user }: { user: User }) {
   const [useTasteProfile, setUseTasteProfile] = useState(true);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [prefill, setPrefill] = useState<JokeFormPrefill | null>(null);
-  const [editing, setEditing] = useState<EditLink | null>(null);
   const [formSaving, setFormSaving] = useState(false);
 
   const { batches, addBatch, updateJoke, updateJokes, findJoke } = useStudioBatches(user.uid);
+  const [restoredDraft] = useState(() => readStoredDraft(sessionStorageOrNull(), user.uid));
+  // A restored draft keeps its card, unless that card was saved or dropped meanwhile.
+  const [editing, setEditing] = useState<EditLink | null>(() => {
+    const batch = batches.find(entry => entry.jokes.some(joke => joke.id === restoredDraft?.jokeId));
+    const joke = batch?.jokes.find(entry => entry.id === restoredDraft?.jokeId);
+    return batch && joke?.status === 'idle' ? editLinkFor(batch, joke) : null;
+  });
   const feedback = useGenerationFeedback(user);
   const samples = useJokeSamples(user);
   const generation = useJokeGeneration(user, ({ result, request, requestId }) => {
@@ -150,7 +159,7 @@ function JokeStudio({ user }: { user: User }) {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const editLink = useRef<EditLink | null>(null);
+  const editLink = useRef<EditLink | null>(editing);
   // Edit links waiting for the form to accept their prefill.
   const pendingLinks = useRef(new Map<string, EditLink>());
   const feedbackOps = useRef(new Map<string, number>());
@@ -288,7 +297,7 @@ function JokeStudio({ user }: { user: User }) {
   const handleEdit = (batch: StudioBatch, joke: StudioJoke) => {
     if (formSaving) return;
     const key = studioId('edit');
-    pendingLinks.current.set(key, { jokeId: joke.id, batch: { mode: batch.mode, model: batch.model, topicHint: batch.topicHint, requestId: batch.requestId } });
+    pendingLinks.current.set(key, editLinkFor(batch, joke));
     setPrefill({ key, text: joke.jokeText, category: joke.category, source: AI_SOURCE });
   };
 
@@ -302,11 +311,31 @@ function JokeStudio({ user }: { user: User }) {
     setEditing(link);
   }, []);
 
+  const draftValues = useRef<JokeFormDraft | null>(restoredDraft);
+  const storeDraft = useCallback(() => {
+    if (draftValues.current) writeStoredDraft(sessionStorageOrNull(), user.uid, { ...draftValues.current, jokeId: editLink.current?.jokeId });
+  }, [user.uid]);
+  const handleDraftChange = useCallback((values: JokeFormDraft) => {
+    draftValues.current = { text: values.text, category: values.category, source: values.source };
+    storeDraft();
+  }, [storeDraft]);
+  // The link can change while the text does not (Edit, "Stop linking").
+  useEffect(() => { storeDraft(); }, [editing, storeDraft]);
+
   const stopEditing = () => { editLink.current = null; setEditing(null); };
+
+  /** The form that would report its reset is gone; drop the draft unless a newer one replaced it. */
+  const forgetSavedDraft = (text: string) => {
+    savesInFlight.delete(studioDraftKey(user.uid));
+    const storage = sessionStorageOrNull();
+    if (readStoredDraft(storage, user.uid)?.text === text) writeStoredDraft(storage, user.uid, { text: '', category: '', source: '' });
+  };
 
   const handleFormSave = async (data: JokeFormValues) => {
     const link = editLink.current;
+    const draftKey = studioDraftKey(user.uid);
     setFormSaving(true);
+    savesInFlight.add(draftKey);
     // The linked card cannot also be saved from its own button meanwhile.
     if (link) { savesInFlight.add(link.jokeId); updateJoke(link.jokeId, entry => ({ ...entry, status: 'saving' })); }
     try {
@@ -316,6 +345,7 @@ function JokeStudio({ user }: { user: User }) {
       const id = await addJoke(data);
       if (!id) throw new Error('The joke was not saved.');
       if (mounted.current) announceSaved(id);
+      else forgetSavedDraft(data.text);
       if (!link) return;
       if (editLink.current === link) { editLink.current = null; if (mounted.current) setEditing(null); }
       updateJoke(link.jokeId, entry => ({ ...entry, status: 'saved', savedJokeId: id, savedText: data.text }));
@@ -331,6 +361,7 @@ function JokeStudio({ user }: { user: User }) {
       if (link) updateJoke(link.jokeId, entry => entry.status === 'saving' ? { ...entry, status: 'idle' } : entry);
       throw error;
     } finally {
+      savesInFlight.delete(draftKey);
       if (link) savesInFlight.delete(link.jokeId);
       if (mounted.current) setFormSaving(false);
     }
@@ -392,7 +423,7 @@ function JokeStudio({ user }: { user: User }) {
                 )}
               </CardHeader>
               <CardContent>
-                <AddJokeForm onAddJoke={handleFormSave} prefill={prefill} onPrefillApplied={handlePrefillApplied} />
+                <AddJokeForm onAddJoke={handleFormSave} prefill={prefill} onPrefillApplied={handlePrefillApplied} initialDraft={restoredDraft} onDraftChange={handleDraftChange} />
               </CardContent>
             </Card>
 

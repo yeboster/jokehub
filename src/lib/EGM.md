@@ -62,7 +62,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 - `studioBatches.ts`:
   - Constant: `STUDIO_BATCH_LIMIT` (`5`). `savesInFlight` is a module-level `Set` of the card ids whose save is still running in this tab.
   - Types: `StudioJoke`, `StudioJokeStatus`, `StudioBatch`, and `StorageLike`.
-  - Storage functions: `studioBatchesKey(uid)`, `sessionStorageOrNull()`, `readStoredBatches`, `writeStoredBatches`, and `clearAllStoredBatches`.
+  - Storage functions: `studioBatchesKey(uid)`, `sessionStorageOrNull()`, `readStoredBatches`, `writeStoredBatches`, `studioDraftKey(uid)`, `readStoredDraft`, `writeStoredDraft`, and `clearAllStoredBatches`.
   - Other functions: `prependBatch`, `recentGeneratedHistory`, `shortBatchNotice(returned, requested)` (null for a full batch), and `studioId(prefix)`.
 
 ### Feed filters (URL-derived)
@@ -177,7 +177,8 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - `prependBatch` also caps the list at 5.
   - `recentGeneratedHistory` is capped at `recentGeneratedJokes`.
   - Storage write and clear errors are swallowed.
-  - `clearAllStoredBatches` removes every key with the prefix `jokehub:studio-batches:`.
+  - `clearAllStoredBatches` removes every key with the prefix `jokehub:studio-batches:` or `jokehub:studio-draft:`.
+  - `readStoredDraft` returns null for a missing or invalid draft, and while `savesInFlight` holds the draft's key. `writeStoredDraft` removes the key for a blank draft.
 
 ### Feed filters
 - **Parsing (`parseFiltersFromParams`):**
@@ -233,7 +234,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 - **`feedReturn.ts`:** reads and writes the `jokehub:last-feed-url` key on a storage object the caller passes in.
 - **`studioBatches.ts`:**
   - `sessionStorageOrNull` accesses `window.sessionStorage`.
-  - Batches are read and written under `jokehub:studio-batches:<uid>`.
+  - Batches are read and written under `jokehub:studio-batches:<uid>`, and the form draft under `jokehub:studio-draft:<uid>`.
   - `studioId` increments a module-level counter and reads `Date.now()` and `Math.random()`.
 - **`share.ts`:** `copyToClipboard` calls `writeText` on the clipboard object passed in.
 - **`generationProgress.ts`:** `readGenerationStream` consumes the given `ReadableStream`, calls `onFrame` for each frame, and cancels the reader in `finally`.

@@ -17,7 +17,7 @@ The `/add-joke` route, called the "joke studio" in the UI. It has a manual add-j
 
 ## Invariants
 - The session component is keyed by uid, so a user change remounts the studio and its local state.
-- When a previously signed-in user signs out, `clearAllStoredBatches(sessionStorageOrNull())` drops the batches kept in this tab.
+- When a previously signed-in user signs out, `clearAllStoredBatches(sessionStorageOrNull())` drops the batches and form drafts kept in this tab.
 - A card can be saved only while its status is `'idle'` and no save is in flight for it (the module-level `savesInFlight` set in `studioBatches.ts`).
 - A save that finishes after the user left the studio still marks its card (saved or idle again) and records its feedback; only the toast is skipped.
 - Feedback writes for each card are serialized through `feedbackQueue`. Each write sends the card's full desired state from `desiredFeedback`.
@@ -35,6 +35,7 @@ The `/add-joke` route, called the "joke studio" in the UI. It has a manual add-j
 - "Generate N more" on a short batch reuses that batch's topic and mode with the current model, temperature and taste switch. It leaves the controls unchanged.
 - "Try again" and "Generate N more" move focus to the Generate button, because they disappear or disable once a run starts.
 - The elapsed time and request ID show only for a run of the current visit, not for restored batches.
+- Unsaved form text is stored per uid on every change, with the id of the card it edits, and restored on the next visit. While the form saves, the draft is not restored; a save that finishes after leaving removes it, and a failed one keeps it.
 - DOM order is form, AI assistant, samples, feedback. A phone shows that order; from `lg` up the grid places samples and feedback under the form, beside the assistant.
 - Framer-motion animations run under `MotionConfig reducedMotion="user"`.
 
