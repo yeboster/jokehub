@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // Frozen v1 catalog. Deliberately local: offline tooling never imports application runtime.
-export const MODELS = ['googleai/gemini-3.7-flash', 'googleai/gemini-3.6-flash', 'googleai/gemini-3.5-flash', 'googleai/gemini-3.5-flash-lite', 'googleai/gemini-3.1-flash-lite', 'googleai/gemini-2.5-flash'] as const;
+export const MODELS = ['googleai/gemini-helium', 'googleai/gemini-3.8-flash', 'googleai/gemini-3.7-flash', 'googleai/gemini-3.6-flash', 'googleai/gemini-3.5-flash', 'googleai/gemini-3.5-flash-lite', 'googleai/gemini-3.1-flash-lite', 'googleai/gemini-2.5-flash'] as const;
 export const DEFAULT_MODEL = 'googleai/gemini-3.6-flash';
 export const DEFAULT_TEMPERATURE = 1.1;
 export const ALGORITHM_VERSION = 'sha256-blind-v1';
@@ -17,6 +17,9 @@ export const inputSchema = z.object({
   prefilledJokes: z.array(text).max(25).optional(),
   exemplarJokes: z.array(text).max(10).optional(),
   recentGeneratedJokes: z.array(text).max(12).optional(),
+  libraryJokes: z.array(text).max(1000).optional(),
+  /** Absent: exactly three jokes. Present: one to `count` jokes. */
+  count: z.number().int().min(1).max(5).optional(),
   model: z.enum(MODELS).optional(),
   temperature: temperature.optional(),
 }).strict();
@@ -31,7 +34,10 @@ export const requestsSchema = z.object({
     seen.add(c.caseId);
   });
 });
-export const outputSchema = z.object({ jokes: z.array(z.object({ jokeText: text, category: z.string().trim().min(1).max(2000) }).strict()).length(3) }).strict();
+export const outputSchema = z.object({ jokes: z.array(z.object({ jokeText: text, category: z.string().trim().min(1).max(2000) }).strict()).min(1).max(5) }).strict();
+/** Batch size rule of the generation contract; the output schema alone cannot know the request. */
+export const outputFits = (input: Input, output: Output): boolean =>
+  input.count === undefined ? output.jokes.length === 3 : output.jokes.length <= input.count;
 const count = z.number().int().nonnegative().nullable();
 export const telemetrySchema = z.object({
   modelCalls: count, inputTokens: count, outputTokens: count, totalTokens: count,

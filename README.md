@@ -61,7 +61,7 @@ Search runtime logs for `[joke-generation]` and the request ID. Records include 
 
 ### Offline evaluation
 
-Frozen synthetic fixtures demonstrate reproducible blind comparisons, failure/tie accounting and honest unknown telemetry. They do not establish humor, safety, originality or repair efficacy. No live quality comparison or paid provider adapter is supplied. See [evaluation workflow](docs/joke-evaluation.md) for preparation, human-rating summaries and explicit trusted-adapter limitations.
+Frozen synthetic fixtures demonstrate reproducible blind comparisons, failure/tie accounting and honest unknown telemetry. They do not establish humor, safety, originality or repair efficacy. No live quality comparison has been run. To compare two commits of the generator with blind ratings, see [Compare two versions of the generator](docs/joke-evaluation.md#compare-two-versions-of-the-generator); it has a free dry run, and its live step makes billable calls. The same document covers preparation, human-rating summaries and explicit trusted-adapter limitations.
 
 ```sh
 ARTIFACTS="$(mktemp -d /tmp/joke-evaluation.XXXXXX)"

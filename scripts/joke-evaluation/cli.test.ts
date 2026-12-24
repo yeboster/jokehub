@@ -39,3 +39,21 @@ it('CLI rejects unknown flags and invalid capture-live options before adapter im
     await expect(main(['prepare', '--surprise', 'true'])).rejects.toThrow();
   } finally { await rm(dir, { recursive: true, force: true }); }
 }, SUBPROCESS_TIMEOUT_MS);
+
+it('capture-flow refuses to start without exactly one of --allow-live and --dry-run', async () => {
+  const flags = ['capture-flow', '--variant', 'new', '--max-model-calls', '4', '--requests', 'scripts/joke-evaluation/fixtures/requests.flow.v1.json', '--out', join(tmpdir(), 'never-created')];
+  await expect(main(flags)).rejects.toThrow('Exactly one');
+  await expect(main([...flags, '--allow-live', '--dry-run'])).rejects.toThrow('Exactly one');
+});
+it('rate saves what was rated when the input ends early', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'joke-rate-'));
+  try {
+    const fixtures = resolve('scripts/joke-evaluation/fixtures');
+    await main(['prepare', '--requests', join(fixtures, 'requests.v1.json'), '--old', join(fixtures, 'synthetic-old.v1.json'), '--new', join(fixtures, 'synthetic-new.v1.json'), '--seed', 'demo-v1', '--out', join(dir, 'packet')]);
+    const child = run(process.execPath, ['--import', 'tsx', 'scripts/joke-evaluation/cli.ts', 'rate', '--blind', join(dir, 'packet/blind.json'), '--rater', 'me', '--out', join(dir, 'ratings.json')]);
+    child.child.stdin?.end('a\nbetter ending\n');
+    await child;
+    const { rows } = JSON.parse(await readFile(join(dir, 'ratings.json'), 'utf8'));
+    expect(rows.filter((row: { preference: string }) => row.preference !== 'unrateable')).toEqual([expect.objectContaining({ raterId: 'me', preference: 'A', reason: 'better ending' })]);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}, SUBPROCESS_TIMEOUT_MS);
