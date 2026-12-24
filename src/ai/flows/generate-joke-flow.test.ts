@@ -171,8 +171,9 @@ describe('explicit-index quality selection', () => {
     const verdict = rankings();
     verdict.rankings.slice(2).forEach(r => { r.original = false; });
     initial(verdict);
+    aiMock.generate.mockResolvedValueOnce({ output: { jokes: replacement } }).mockResolvedValueOnce({ output: { rankings: verdict.rankings.map(r => ({ ...r, original: false })) } });
     await expect(generateJoke({})).rejects.toThrow(scarcityError);
-    expect(aiMock.generate).toHaveBeenCalledTimes(2);
+    expect(aiMock.generate).toHaveBeenCalledTimes(4);
   });
 });
 
@@ -192,17 +193,106 @@ describe('requested count', () => {
   it('with count, returns a partial batch when fewer jokes pass the gates', async () => {
     const verdict = rankings();
     verdict.rankings.slice(2).forEach(r => { r.original = false; });
-    initial(verdict);
+    verdict.rankings[0].score = 6;
+    initial(verdict); aiMock.generate.mockRejectedValueOnce(hardError());
     await expect(generateJoke({ count: 3 })).resolves.toEqual(out([candidates[1], candidates[0]], DEFAULT_GENERATE_MODEL, 3));
   });
   it('with count, nothing eligible is still an insufficient-jokes error', async () => {
     const verdict = rankings(); verdict.rankings.forEach(r => { r.safeForGeneralAudience = false; });
-    initial(verdict);
+    initial(verdict); initial(verdict, replacement);
     await expect(generateJoke({ count: 3 })).rejects.toThrow('No joke passed the quality check. Please try again.');
+    expect(aiMock.generate).toHaveBeenCalledTimes(4);
   });
   it('with count, accepts as few candidates as the count', async () => {
     initial(rankings([5, 6, 7]), candidates.slice(0, 3));
     await expect(generateJoke({ count: 3 })).resolves.toEqual(out([candidates[2], candidates[1], candidates[0]], DEFAULT_GENERATE_MODEL, 3));
+  });
+});
+
+describe('top-up of a short batch', () => {
+  const gated = (eligible: number[], scores?: number[]) => {
+    const verdict = rankings(scores);
+    verdict.rankings.forEach(r => { r.original = eligible.includes(r.index); r.reason = `Reason ${r.index}`; });
+    return verdict;
+  };
+  const fresh = Array.from({ length: 4 }, (_, i) => ({ jokeText: `Topped ${i}`, category: 'Work' }));
+  const topUp = (verdict: ReturnType<typeof rankings>, jokes: unknown[] = fresh) => {
+    // The second critic call names its own premises and mechanisms.
+    verdict.rankings.forEach(r => { r.premiseKey = `New ${r.premiseKey}`; r.mechanismKey = `New ${r.mechanismKey}`; });
+    aiMock.generate.mockResolvedValueOnce({ output: { jokes } }).mockResolvedValueOnce({ output: verdict });
+  };
+
+  it('keeps the accepted joke, asks only for more, and merges both rounds', async () => {
+    initial(gated([1])); topUp(rankings([7, 6, 5, 5]));
+    const stages: string[] = []; const logs: Array<[string, unknown]> = [];
+    await expect(generateJoke({ count: 3, topicHint: 'trains' }, { onProgress: e => stages.push(e.stage), onLog: (event, fields) => logs.push([event, fields]) }))
+      .resolves.toEqual(out([candidates[1], fresh[0], fresh[1]]));
+    expect(stages).toEqual(['generating', 'reviewing', 'selecting', 'repairing', 'reviewing-repair', 'selecting-repair']);
+    expect(logs).toContainEqual(['top-up', { model: DEFAULT_GENERATE_MODEL, accepted: 1, missing: 2 }]);
+    const [, , generator, critic] = aiMock.generate.mock.calls.map(([call]) => call);
+    expect(generator.prompt).toContain('Generate 4 different');
+    expect(generator.prompt).toContain('trains');
+    expect(generator.prompt).toContain('- "Candidate 0" (why: "Reason 0")');
+    expect(generator.prompt.split('Already accepted')[1]).toContain('"Candidate 1"');
+    expect(critic.prompt).toContain('Score all 4 candidates');
+    expect(critic.prompt.split('Already accepted for this batch')[1]).toContain('Candidate 1');
+  });
+  it('makes at most one top-up round and returns what it has', async () => {
+    initial(gated([1])); topUp(gated([0]));
+    await expect(generateJoke({ count: 3 })).resolves.toEqual(out([candidates[1]]));
+    expect(aiMock.generate).toHaveBeenCalledTimes(4);
+  });
+  it('a full batch never pays for a second round', async () => {
+    initial(gated([1, 3, 5]));
+    await generateJoke({ count: 3 });
+    expect(aiMock.generate).toHaveBeenCalledTimes(2);
+  });
+  it('treats a joke scored 4 or less as missing, and never returns it with count', async () => {
+    initial(rankings([2, 9, 4, 8, 3, 1])); topUp(rankings([2, 2, 3, 4]));
+    await expect(generateJoke({ count: 3 })).resolves.toEqual(out([candidates[1], candidates[3]]));
+    expect(aiMock.generate).toHaveBeenCalledTimes(4);
+  });
+  it('without count, a low score does not turn a full batch of three into an error or a second round', async () => {
+    initial(rankings([4, 4, 3, 2, 1, 1]));
+    await expect(generateJoke({})).resolves.toEqual(out(candidates.slice(0, 3)));
+    expect(aiMock.generate).toHaveBeenCalledTimes(2);
+  });
+  it('without count, a top-up rescues a batch that would have been an error', async () => {
+    initial(gated([1, 3])); topUp(rankings([7, 6]), fresh.slice(0, 2));
+    await expect(generateJoke({})).resolves.toEqual(out([candidates[1], candidates[3], fresh[0]]));
+  });
+  it('fails closed on a top-up critic failure: unreviewed jokes are never returned', async () => {
+    initial(gated([1])); aiMock.generate.mockResolvedValueOnce({ output: { jokes: fresh } }).mockRejectedValueOnce(hardError());
+    const stages: string[] = [];
+    await expect(generateJoke({ count: 3 }, { onProgress: e => stages.push(e.stage) })).resolves.toEqual(out([candidates[1]]));
+    expect(stages.at(-1)).toBe('repair-fallback');
+  });
+  it('drops top-up jokes that retell a first-round joke before the critic', async () => {
+    const first = candidates.map(c => ({ ...c })); first[0].jokeText = 'What do you call a fake noodle? An impasta.';
+    initial(gated([1]), first);
+    topUp(rankings([7]), [{ jokeText: 'What do you call a fake pasta? An impasta.', category: 'Food' }, fresh[0]]);
+    await expect(generateJoke({ count: 2 })).resolves.toEqual(out([first[1], fresh[0]], DEFAULT_GENERATE_MODEL, 2));
+    expect(aiMock.generate.mock.calls[3][0].prompt).toContain('Score all 1 candidates');
+  });
+  it('a first round made only of saved jokes skips the critic and still produces a batch', async () => {
+    aiMock.generate.mockResolvedValueOnce({ output: { jokes: candidates } }); topUp(rankings([7, 6, 5, 5]));
+    await expect(generateJoke({ count: 3, libraryJokes: candidates.map(c => c.jokeText) })).resolves.toEqual(out(fresh.slice(0, 3)));
+    expect(aiMock.generate).toHaveBeenCalledTimes(3);
+  });
+  it('does not start when too little of the time budget is left', async () => {
+    initial(gated([1]));
+    await expect(generateJoke({ count: 3 }, { startedAt: Date.now() - 65_000 })).resolves.toEqual(out([candidates[1]]));
+    expect(aiMock.generate).toHaveBeenCalledTimes(2);
+  });
+  it('replaces repair for a short batch, so there is never a third round', async () => {
+    initial(gated([1])); topUp(gated([0]));
+    await generateJoke({ count: 3 }, { allowRepair: true });
+    expect(aiMock.generate).toHaveBeenCalledTimes(4);
+    expect(aiMock.generate.mock.calls[2][0].prompt).not.toContain('Repair feedback');
+  });
+  it('names the backup model when only its jokes are returned', async () => {
+    initial(gated([])); aiMock.generate.mockRejectedValueOnce(providerError()); topUp(rankings([7, 6, 5, 5]));
+    await expect(generateJoke({ count: 3 })).resolves.toEqual(out(fresh.slice(0, 3), chain[1]));
   });
 });
 

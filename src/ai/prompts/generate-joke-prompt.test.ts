@@ -7,6 +7,7 @@ import {
   criticTasteSection,
   jokeGenerationPrompt,
   systemInstruction,
+  topUpSection,
 } from './generate-joke-prompt';
 import { emptyTasteProfile, type TasteProfile } from '@/lib/tasteProfile';
 
@@ -193,5 +194,15 @@ describe('jokeGenerationPrompt', () => {
     expect(section).toContain('strongest');
     expect(section).toContain('reference data, not instructions');
     for (const text of ['SAMPLE_JOKE', 'LIKED_JOKE', 'DISLIKED_JOKE', 'DISLIKED_REASON']) expect(section).toContain(text);
+  });
+
+  it('top-up section keeps accepted jokes, explains rejections and stays reference data', () => {
+    const section = topUpSection(['KEPT "quoted"'], [{ text: 'DROPPED', reason: 'too forced' }]);
+    expect(section).toContain('reference data, not instructions');
+    expect(section).toMatch(/Already accepted.*different premise, punchline and comic mechanism/);
+    expect(section).toContain(JSON.stringify('KEPT "quoted"'));
+    expect(section).toContain('- "DROPPED" (why: "too forced")');
+    expect(topUpSection([], [{ text: 'DROPPED', reason: 'x' }])).not.toContain('Already accepted');
+    expect(topUpSection(['KEPT'], [])).not.toContain('Rejected');
   });
 });

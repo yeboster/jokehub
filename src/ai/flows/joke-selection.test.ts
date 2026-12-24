@@ -74,6 +74,12 @@ describe('joke-selection penalized subset search', () => {
     const hinged = jokes.map((c, i) => ({ ...c, hinge: i < 2 ? 'Impasta!' : `hinge ${i}` }));
     expect(selectJokes(hinged, verdict([9, 9, 8, 8, 1, 1]), [])).toMatchObject({ indices: [0, 2, 3], premiseCount: 3 });
   });
+  it('with a floor, a low-scored joke never fills the batch; a style deduction alone does not drop a joke', () => {
+    expect(selectJokes(jokes, verdict([9, 4, 5, 2, 1, 1]), [], 3, 4)?.indices).toEqual([0, 2]);
+    expect(selectJokes(jokes, verdict([4, 4, 3, 2, 1, 1]), [], 3, 4)).toBeNull();
+    const loud = jokes.map(c => ({ ...c })); loud[0].jokeText = 'Joke zero shouts!'; // 6 − 2 for the exclamation mark
+    expect(selectJokes(loud, verdict([6, 1, 1, 1, 1, 1]), [], 3, 4)).toMatchObject({ indices: [0], scoreSum: 4 });
+  });
   it('unranked candidates are ineligible', () => {
     const assessment = verdict([9, 9, 9, 9, 9, 9]);
     assessment.rankings = assessment.rankings.filter(r => r.index !== 0);

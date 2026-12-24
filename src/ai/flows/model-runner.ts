@@ -200,6 +200,8 @@ export function createModelRunner(options: ModelRunnerOptions) {
   return {
     run,
     get callCount() { return callCount; },
+    /** What is left of the request time budget; may be negative. */
+    get remainingMs() { return remaining(); },
     get model() { return chain[index]; },
   };
 }

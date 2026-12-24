@@ -8,6 +8,8 @@ export type Candidate = JokeVariation & { hinge?: string; mechanism?: string };
 
 /** Points subtracted from the critic score per automatic check failure. */
 export const LINT_PENALTY = 2;
+/** Critic scores up to this mean "does not land" (see the critic calibration). */
+export const WEAK_SCORE = 4;
 const adjustedScore = (ranking: CriticRanking, candidate: Candidate) =>
   ranking.score - LINT_PENALTY * lintJoke(candidate.jokeText, candidate.hinge).length;
 
@@ -122,18 +124,20 @@ function countPremises(subset: readonly CriticRanking[], candidates: readonly Ca
  * Best eligible subset of up to `count` jokes, none a rewording of another.
  * A fuller subset wins first. Objective: lint-adjusted score sum minus 2 per
  * repeated premise and 1 per repeated mechanism within the subset. Null only
- * when no candidate is eligible.
+ * when no candidate is eligible. Jokes the critic scored at or below `floor`
+ * are not eligible; the raw score counts, so a style deduction only reorders.
  */
 export function selectJokes<T extends Candidate>(
   candidates: readonly T[],
   verdict: CriticOutput,
   known: readonly (string | JokeFingerprint)[],
   count = 3,
+  floor = 0,
 ): JokeSelection | null {
   const { fresh } = screenCandidates(candidates.filter(c => JokeVariationSchema.safeParse(c).success), known);
   const freshCandidates = new Set(fresh);
   const eligible = verdict.rankings
-    .filter(r => r.safeForGeneralAudience && r.fitsRequest && r.original && freshCandidates.has(candidates[r.index]))
+    .filter(r => r.safeForGeneralAudience && r.fitsRequest && r.original && r.score > floor && freshCandidates.has(candidates[r.index]))
     .sort((a, b) => a.index - b.index);
   const score = new Map(eligible.map(r => [r.index, adjustedScore(r, candidates[r.index])]));
   const prints = new Map(eligible.map(r => [r.index, jokeFingerprint(candidates[r.index].jokeText)]));
@@ -175,5 +179,5 @@ export function repairFeedback(candidates: readonly Candidate[], verdict: Critic
 
 export function hasRepairTrigger(candidates: readonly Candidate[], verdict: CriticOutput, referenceTexts: readonly string[]): boolean {
   return verdict.rankings.length < candidates.length || repairFeedback(candidates, verdict, referenceTexts).some(r =>
-    !r.safeForGeneralAudience || !r.fitsRequest || !r.original || r.adjustedScore <= 4 || r.duplicateFailure !== 'none');
+    !r.safeForGeneralAudience || !r.fitsRequest || !r.original || r.adjustedScore <= WEAK_SCORE || r.duplicateFailure !== 'none');
 }

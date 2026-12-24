@@ -14,6 +14,7 @@ has no I/O.
 - `generate-joke-prompt.ts:CLICHE_BLACKLIST`: string listing tired premises to avoid unless the user explicitly asks.
 - `generate-joke-prompt.ts:systemInstruction`: generator system prompt; embeds `CRAFT_PRINCIPLES`, `CLICHE_BLACKLIST`, and a general-audience safety line.
 - `generate-joke-prompt.ts:criticTasteSection(taste: TasteProfile | undefined): string` (the parameter is required; pass `undefined` explicitly): critic-side taste guidance (loved and disliked jokes). Returns `''` when `taste` is absent or `isEmptyTasteProfile(taste)` is true.
+- `generate-joke-prompt.ts:topUpSection(accepted, rejected): string`: appended to the user prompt of a top-up round; lists accepted jokes and rejected `{ text, reason }` pairs as reference data.
 - `generate-joke-prompt.ts:JokePromptOptions`: `{ mode?: JokeMode; libraryJokes?: string[]; taste?: TasteProfile }`.
 - `generate-joke-prompt.ts:jokeGenerationPrompt(topic?, prefilledJokes?, exemplarJokes?, count = 3, recentGeneratedJokes?, avoidJokes?, options?: JokePromptOptions): string`: user prompt for one candidate-generation pass.
 - External types: `JokeMode` from `@/lib/jokeGenerationContract`; `TasteProfile`, `TasteExample`, and `isEmptyTasteProfile` from `@/lib/tasteProfile`.
