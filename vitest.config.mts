@@ -8,6 +8,8 @@ export default defineConfig({
     // `// @vitest-environment node` docblock (next/server needs the real
     // Request/Response globals, which jsdom does not provide).
     environment: 'jsdom',
+    // Newer Node versions define their own localStorage global, which hides jsdom's.
+    execArgv: ['--no-experimental-webstorage'],
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts'],
   },
   resolve: {
