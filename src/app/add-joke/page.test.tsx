@@ -21,11 +21,13 @@ vi.mock('@/services/tasteService', () => mocks.taste);
 // The real form is covered by its own suite; here it only reports what the page gives it.
 vi.mock('@/components/add-joke-form', async () => {
   const { useEffect } = await import('react');
-  return { default: function MockForm({ prefill, onAddJoke, onPrefillApplied }: { prefill?: { key: string; text: string } | null; onAddJoke: (data: unknown) => Promise<void>; onPrefillApplied?: (key: string) => void }) {
+  return { default: function MockForm({ prefill, onAddJoke, onPrefillApplied, initialDraft, onDraftChange }: { initialDraft?: { text: string } | null; onDraftChange?: (values: unknown) => void; prefill?: { key: string; text: string } | null; onAddJoke: (data: unknown) => Promise<void>; onPrefillApplied?: (key: string) => void }) {
     useEffect(() => { if (prefill && mocks.acceptPrefill) onPrefillApplied?.(prefill.key); }, [prefill, onPrefillApplied]);
     return (
     <div>
       <div data-prefill>{prefill?.text ?? ''}</div>
+      <div data-draft>{initialDraft?.text ?? ''}</div>
+      <button type="button" onClick={() => onDraftChange?.(mocks.formData)}>Mock form type</button>
       <button type="button" onClick={() => { onAddJoke(mocks.formData).then(() => mocks.formResult('resolved'), error => mocks.formResult('rejected', error)); }}>Mock form save</button>
     </div>
     );
@@ -571,5 +573,215 @@ describe('review fixes', () => {
     await settle(() => button('Save', card('batch 1 joke 0')).click());
     await settle(() => thumb(0, 'good').click());
     expect(mocks.taste.setFeedback).toHaveBeenLastCalledWith(mocks.auth.user, { jokeText: 'batch 1 joke 0', category: 'Work', vote: 'up', reason: null, saved: true, mode: 'original', model: MODEL });
+  });
+});
+
+describe('leaving the studio while a save is in flight', () => {
+  const leave = async () => { await settle(() => root.unmount()); root = createRoot(container); };
+  it('shows the card as saved on return, so it cannot be saved twice', async () => {
+    const pending = deferred<string>(); mocks.add.mockReturnValueOnce(pending.promise);
+    await render(); await generate();
+    await settle(() => button('Save', card('batch 1 joke 0')).click());
+    await leave();
+    const toasts = mocks.toast.mock.calls.length;
+    await settle(() => pending.resolve('joke-1'));
+    expect(mocks.toast).toHaveBeenCalledTimes(toasts);
+    expect(mocks.taste.setFeedback).toHaveBeenCalledWith(mocks.auth.user, expect.objectContaining({ jokeText: 'batch 1 joke 0', saved: true }));
+    await render();
+    expect(card('batch 1 joke 0').querySelector('a')?.getAttribute('href')).toBe('/joke/joke-1');
+    expect(button('Save', card('batch 1 joke 1')).disabled).toBe(false);
+  });
+  it('keeps the card saving when the user returns first, then settles it', async () => {
+    const pending = deferred<string>(); mocks.add.mockReturnValueOnce(pending.promise);
+    await render(); await generate();
+    await settle(() => button('Save', card('batch 1 joke 0')).click());
+    await leave(); await render();
+    expect(button('Saving', card('batch 1 joke 0')).disabled).toBe(true);
+    await settle(() => pending.resolve('joke-1'));
+    expect(card('batch 1 joke 0').querySelector('a')?.getAttribute('href')).toBe('/joke/joke-1');
+    expect(mocks.add).toHaveBeenCalledTimes(1);
+  });
+  it('offers Save again when the write failed after leaving', async () => {
+    const pending = deferred<string>(); mocks.add.mockReturnValueOnce(pending.promise);
+    await render(); await generate();
+    await settle(() => button('Save', card('batch 1 joke 0')).click());
+    await leave(); await render();
+    await settle(() => pending.reject(new Error('offline')));
+    expect(button('Save', card('batch 1 joke 0')).disabled).toBe(false);
+  });
+  it('settles an edited card saved from the form too', async () => {
+    const pending = deferred<string>(); mocks.add.mockReturnValueOnce(pending.promise);
+    await render(); await generate();
+    await settle(() => button('Edit', card('batch 1 joke 1')).click());
+    await settle(() => button('Mock form save').click());
+    await leave();
+    await settle(() => pending.resolve('edited-1'));
+    await render();
+    expect(card('batch 1 joke 1').querySelector('a')?.getAttribute('href')).toBe('/joke/edited-1');
+  });
+  it('does not bring batches back after a sign-out', async () => {
+    const pending = deferred<string>(); mocks.add.mockReturnValueOnce(pending.promise);
+    await render(); await generate();
+    await settle(() => button('Save', card('batch 1 joke 0')).click());
+    mocks.auth.user = null; await render();
+    await settle(() => pending.resolve('joke-1'));
+    expect(Object.keys(sessionStorage)).toEqual([]);
+    mocks.auth.user = user('a'); await render();
+    expect(container.querySelector('li[data-studio-joke]')).toBeNull();
+  });
+});
+
+it('puts the AI assistant before the samples and feedback lists, which can be long on a phone', async () => {
+  await render();
+  const headings = [...container.querySelectorAll('h2')].map(el => el.textContent?.trim());
+  expect(headings).toEqual(['Your New Joke', 'AI Assistant', 'Samples', 'What the AI learns']);
+});
+
+describe('short batches', () => {
+  it('says how many jokes came back, why, and what to do about it', async () => {
+    mocks.fetch.mockResolvedValueOnce(response(batch(1, 2, { requestedCount: 5 })));
+    await render(); await generate();
+    const toggle = container.querySelector('button[aria-controls^="batch-"]')!;
+    expect(toggle.textContent).toContain('2 of 5 jokes');
+    expect(container.textContent).toContain('Only 2 of 5 passed the quality check, so the weaker ones were left out.');
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Jokes ready', description: 'Only 2 of 5 passed the quality check, so the weaker ones were left out.' }));
+  });
+  it('generates only the missing jokes, with the settings of that batch', async () => {
+    await render();
+    const topic = container.querySelector('#ai-topic-hint-page') as HTMLInputElement;
+    const type = (value: string) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(topic, value); topic.dispatchEvent(new Event('input', { bubbles: true })); };
+    await settle(() => type('cats'));
+    await settle(() => container.querySelector<HTMLButtonElement>('[role="radio"][value="classic"]')!.click());
+    mocks.fetch.mockResolvedValueOnce(response(batch(1, 1)));
+    await generate();
+    await settle(() => type('dogs'));
+    await settle(() => container.querySelector<HTMLButtonElement>('[role="radio"][value="original"]')!.click());
+    mocks.fetch.mockResolvedValueOnce(response(batch(2, 2, { requestedCount: 2 })));
+    await settle(() => button('Generate 2 more').click());
+    expect(bodies()[1]).toMatchObject({ topicHint: 'cats', mode: 'classic', count: 2, recentGeneratedJokes: ['batch 1 joke 0'] });
+    expect(card('batch 2 joke 1')).toBeTruthy();
+    expect(topic.value).toBe('dogs');
+  });
+  it('shows no notice or extra action for a full batch', async () => {
+    await render(); await generate();
+    expect(container.textContent).not.toContain('passed the quality check');
+    expect(buttons().some(el => el.textContent?.includes('more'))).toBe(false);
+  });
+});
+
+describe('cancelling, keyboard and focus while generating', () => {
+  const topicField = () => container.querySelector('#ai-topic-hint-page') as HTMLInputElement;
+  it('cancels a running generation: aborts, says so, ignores the late result and can start again', async () => {
+    const pending = deferred<ReturnType<typeof response>>(); mocks.fetch.mockReturnValueOnce(pending.promise);
+    await render(); await generate();
+    const cancel = button('Cancel'); cancel.focus();
+    await settle(() => cancel.click());
+    expect(mocks.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Generation cancelled.');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(document.activeElement).toBe(button('Generate 3 jokes'));
+    await settle(() => pending.resolve(response(batch(99))));
+    expect(container.textContent).not.toContain('batch 99');
+    expect(mocks.toast).not.toHaveBeenCalled();
+    await generate();
+    expect(card('batch 1 joke 0')).toBeTruthy();
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('');
+    expect(buttons().some(el => el.textContent?.includes('Cancel'))).toBe(false);
+  });
+  it('cancelling before the sign-in token arrives sends no request', async () => {
+    const token = deferred<string>(); mocks.auth.user = user('a', () => token.promise);
+    await render(); await generate();
+    await settle(() => button('Cancel').click());
+    await settle(() => token.resolve('late'));
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+  it('keeps focus on Generate during a run, and returns it there when Cancel goes away', async () => {
+    const first = deferred<ReturnType<typeof response>>(); mocks.fetch.mockReturnValueOnce(first.promise);
+    await render();
+    const generateButton = button('Generate'); generateButton.focus();
+    await generate();
+    expect(generateButton.disabled).toBe(false);
+    expect(generateButton.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(generateButton);
+    await settle(() => generateButton.click());
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    button('Cancel').focus();
+    await settle(() => first.resolve(response(batch(1))));
+    expect(document.activeElement).toBe(generateButton);
+    expect(generateButton.getAttribute('aria-disabled')).toBeNull();
+  });
+  it.each([
+    ['Try again', () => mocks.fetch.mockResolvedValueOnce(response({ error: 'failed' }, false))],
+    ['Generate 1 more', () => mocks.fetch.mockResolvedValueOnce(response(batch(1, 2)))],
+  ])('%s moves focus to the generate button instead of losing it', async (label, first) => {
+    first();
+    await render(); await generate();
+    mocks.fetch.mockReturnValueOnce(new Promise(() => {}));
+    const pressed = button(label); pressed.focus();
+    await settle(() => pressed.click());
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(button('Generating'));
+  });
+  it('generates on Enter in the topic field, but not while composing text, and keeps the field focused', async () => {
+    mocks.fetch.mockReturnValueOnce(new Promise(() => {}));
+    await render(); topicField().focus();
+    expect(topicField().maxLength).toBe(500);
+    await settle(() => topicField().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true })));
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    await settle(() => topicField().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(topicField().disabled).toBe(false);
+    expect(topicField().readOnly).toBe(true);
+    expect(document.activeElement).toBe(topicField());
+  });
+  it('shows no elapsed time for batches restored from an earlier visit', async () => {
+    await render(); await generate();
+    await settle(() => root.unmount()); root = createRoot(container); await render();
+    expect(card('batch 1 joke 0')).toBeTruthy();
+    expect(container.textContent).not.toContain('Elapsed');
+  });
+});
+
+describe('unsaved form text', () => {
+  const leave = async () => { await settle(() => root.unmount()); root = createRoot(container); };
+  const draft = () => container.querySelector('[data-draft]')?.textContent;
+  it('comes back for the same user after leaving the studio, and sign-out drops it', async () => {
+    await render();
+    await settle(() => button('Mock form type').click());
+    await leave(); await render();
+    expect(draft()).toBe('typed joke');
+    mocks.auth.user = user('b'); await render();
+    expect(draft()).toBe('');
+    mocks.auth.user = null; await render();
+    expect(Object.keys(sessionStorage)).toEqual([]);
+    mocks.auth.user = user('a'); await render();
+    expect(draft()).toBe('');
+  });
+  it('stays linked to the generated card it edits', async () => {
+    mocks.add.mockResolvedValueOnce('edited-1');
+    await render(); await generate();
+    await settle(() => button('Edit', card('batch 1 joke 0')).click());
+    mocks.formData = { text: 'batch 1 joke 0, but better', category: 'Work', source: 'AI Assistant' };
+    await settle(() => button('Mock form type').click());
+    await leave(); await render();
+    expect(draft()).toBe('batch 1 joke 0, but better');
+    expect(container.textContent).toContain('Editing a generated joke');
+    await settle(() => button('Mock form save').click());
+    expect(card('batch 1 joke 0').querySelector('a')?.getAttribute('href')).toBe('/joke/edited-1');
+  });
+  it.each([
+    ['succeeds', '', (save: ReturnType<typeof deferred<string>>) => save.resolve('manual-1')],
+    ['fails', 'typed joke', (save: ReturnType<typeof deferred<string>>) => save.reject(new Error('offline'))],
+  ])('after leaving mid-save, a save that %s leaves the draft %j', async (_name, expected, finish) => {
+    const pending = deferred<string>(); mocks.add.mockReturnValueOnce(pending.promise);
+    await render();
+    await settle(() => button('Mock form type').click());
+    await settle(() => button('Mock form save').click());
+    await leave(); await render();
+    expect(draft()).toBe('');
+    await leave();
+    await settle(() => finish(pending));
+    await render();
+    expect(draft()).toBe(expected);
   });
 });

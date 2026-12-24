@@ -34,6 +34,7 @@ export type JokeFormValues = z.infer<typeof jokeFormSchema>; // Exporting for us
 
 /** Values to load into the form. A new `key` reloads it, even for the same text. */
 export type JokeFormPrefill = { key: string; text: string; category: string; source: string };
+export type JokeFormDraft = { text: string; category: string; source: string };
 
 interface AddJokeFormProps {
   /** Resolve when saved (the form resets); reject to keep the fields as typed. */
@@ -45,11 +46,15 @@ interface AddJokeFormProps {
   prefill?: JokeFormPrefill | null;
   /** Called once a prefill is actually loaded into the fields. */
   onPrefillApplied?: (key: string) => void;
+  /** Unsaved text from an earlier visit. Read on mount; it counts as unsaved edits. */
+  initialDraft?: JokeFormDraft | null;
+  /** Called with the fields whenever they change, including the reset after a save. Keep it stable. */
+  onDraftChange?: (values: JokeFormDraft) => void;
 }
 
 const EMPTY_VALUES = { text: '', category: '', source: '' };
 
-const AddJokeForm: FC<AddJokeFormProps> = ({ onAddJoke, prefill, onPrefillApplied }) => {
+const AddJokeForm: FC<AddJokeFormProps> = ({ onAddJoke, prefill, onPrefillApplied, initialDraft, onDraftChange }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   // The text field is disabled while submitting, so focus waits for re-enable.
   // A DOM ref, not `form.setFocus`: `form.reset` empties RHF's field registry
@@ -63,11 +68,7 @@ const AddJokeForm: FC<AddJokeFormProps> = ({ onAddJoke, prefill, onPrefillApplie
 
   const form = useForm<JokeFormValues>({
     resolver: zodResolver(jokeFormSchema),
-    defaultValues: {
-      text: '',
-      category: '',
-      source: '',
-    },
+    defaultValues: initialDraft ? { text: initialDraft.text, category: initialDraft.category, source: initialDraft.source } : EMPTY_VALUES,
   });
 
   // `applied` is the prefill the fields were last loaded from (null = empty
@@ -77,7 +78,17 @@ const AddJokeForm: FC<AddJokeFormProps> = ({ onAddJoke, prefill, onPrefillApplie
   const [seenKey, setSeenKey] = useState<string | null>(null);
   const values = useWatch({ control: form.control });
   const baseline = applied ?? EMPTY_VALUES;
-  const dirty = (values.text ?? '') !== baseline.text || (values.category ?? '') !== baseline.category || (values.source ?? '') !== baseline.source;
+  const { text = '', category = '', source = '' } = values;
+  const dirty = text !== baseline.text || category !== baseline.category || source !== baseline.source;
+
+  // Compared with the last reported values, so mounting reports nothing.
+  const reported = useRef<JokeFormDraft>({ text, category, source });
+  useEffect(() => {
+    const last = reported.current;
+    if (last.text === text && last.category === category && last.source === source) return;
+    reported.current = { text, category, source };
+    onDraftChange?.(reported.current);
+  }, [text, category, source, onDraftChange]);
 
   // A new key is handled once, during render (React's "adjust state when a
   // prop changes" pattern). Mid-save it is dropped: the post-save reset would

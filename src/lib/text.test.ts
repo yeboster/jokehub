@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateKeywords } from '@/lib/text';
+import { generateKeywords, reuseCasing } from '@/lib/text';
 
 describe('generateKeywords', () => {
   it('lowercases words', () => {
@@ -40,5 +40,16 @@ describe('generateKeywords', () => {
   it('does not strip internal punctuation like apostrophes mid-word', () => {
     // The regex only strips the listed punctuation characters, wherever they occur.
     expect(generateKeywords("don't stop believing")).toEqual(['dont', 'stop', 'believing']);
+  });
+});
+
+describe('reuseCasing', () => {
+  it.each([
+    [' ANIMALS ', ['Animals', 'animals'], 'Animals'],
+    ['Space', ['Animals'], 'Space'],
+    ['  ', ['Animals'], '  '],
+    ['Work', [], 'Work'],
+  ])('%j against %j is %j', (name, existing, expected) => {
+    expect(reuseCasing(name, existing)).toBe(expected);
   });
 });

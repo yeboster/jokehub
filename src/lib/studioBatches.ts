@@ -54,17 +54,24 @@ export function sessionStorageOrNull(): Storage | null {
   try { return typeof window === 'undefined' ? null : window.sessionStorage; } catch { return null; }
 }
 
+/**
+ * Ids of cards whose save is still running in this tab. Module-level because a
+ * save outlives the page: leaving the studio does not cancel the write.
+ */
+export const savesInFlight = new Set<string>();
+
 export function readStoredBatches(storage: StorageLike | null, uid: string): StudioBatch[] {
   try {
     const raw = storage?.getItem(studioBatchesKey(uid));
     if (!raw) return [];
     const parsed = z.array(StudioBatchSchema).safeParse(JSON.parse(raw));
     if (!parsed.success) return [];
-    // A save that was in flight when the page went away has an unknown
-    // outcome; offering Save again is safer than a card stuck on "Saving".
+    // After a reload the outcome of an in-flight save is unknown; offering
+    // Save again is safer than a card stuck on "Saving". A save this tab still
+    // runs will report its outcome, so that card keeps waiting for it.
     return parsed.data.slice(0, STUDIO_BATCH_LIMIT).map(batch => ({
       ...batch,
-      jokes: batch.jokes.map(joke => joke.status === 'saving' ? { ...joke, status: 'idle' as const } : joke),
+      jokes: batch.jokes.map(joke => joke.status === 'saving' && !savesInFlight.has(joke.id) ? { ...joke, status: 'idle' as const } : joke),
     }));
   } catch {
     return [];
@@ -75,15 +82,43 @@ export function writeStoredBatches(storage: StorageLike | null, uid: string, bat
   try { storage?.setItem(studioBatchesKey(uid), JSON.stringify(batches)); } catch { /* best-effort */ }
 }
 
-/** Sign-out: drop every account's batches kept in this tab. */
+/** Unsaved text in the studio's form. `jokeId` is the generated card it edits, if any. */
+const StudioDraftSchema = z.object({ text: z.string(), category: z.string(), source: z.string(), jokeId: z.string().optional() });
+export type StudioDraft = z.infer<typeof StudioDraftSchema>;
+
+/** Also the draft's id in `savesInFlight` while the form saves. */
+export function studioDraftKey(uid: string) { return `jokehub:studio-draft:${uid}`; }
+
+/** Null while the draft is being saved: showing it again would invite a second save. */
+export function readStoredDraft(storage: StorageLike | null, uid: string): StudioDraft | null {
+  const key = studioDraftKey(uid);
+  if (savesInFlight.has(key)) return null;
+  try {
+    const raw = storage?.getItem(key);
+    const parsed = raw ? StudioDraftSchema.safeParse(JSON.parse(raw)) : null;
+    return parsed?.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A blank draft removes the stored one. */
+export function writeStoredDraft(storage: StorageLike | null, uid: string, draft: StudioDraft) {
+  try {
+    if (draft.text.trim() || draft.category.trim() || draft.source.trim()) storage?.setItem(studioDraftKey(uid), JSON.stringify(draft));
+    else storage?.removeItem(studioDraftKey(uid));
+  } catch { /* best-effort */ }
+}
+
+/** Sign-out: drop every account's batches and form drafts kept in this tab. */
 export function clearAllStoredBatches(storage: Pick<Storage, 'key' | 'length' | 'removeItem'> | null) {
   try {
     if (!storage) return;
-    const prefix = studioBatchesKey('');
+    const prefixes = [studioBatchesKey(''), studioDraftKey('')];
     const keys: string[] = [];
     for (let index = 0; index < storage.length; index++) {
       const key = storage.key(index);
-      if (key?.startsWith(prefix)) keys.push(key);
+      if (key && prefixes.some(prefix => key.startsWith(prefix))) keys.push(key);
     }
     keys.forEach(key => storage.removeItem(key));
   } catch { /* best-effort */ }
@@ -100,6 +135,12 @@ export function recentGeneratedHistory(batches: StudioBatch[]): string[] {
     [],
     JOKE_GENERATION_LIMITS.recentGeneratedJokes,
   );
+}
+
+/** Why a batch is short, or null when it is full. One sentence for the toast and the batch. */
+export function shortBatchNotice(returned: number, requested: number): string | null {
+  if (returned >= requested) return null;
+  return `Only ${returned} of ${requested} passed the quality check, so the weaker ones were left out.`;
 }
 
 let idCounter = 0;

@@ -22,7 +22,7 @@ tests elsewhere (for example
 - `useUserCategories.ts`: `useUserCategories(): UseUserCategoriesResult` returns `{ categoryNames: string[], loadingCategories: boolean }`. Also exports the `UseUserCategoriesResult` interface.
 - `useRememberedModel.ts`: `useRememberedModel(): [GeminiModel, (value: string) => void]` and the constant `STUDIO_MODEL_KEY = 'jokehub:studio-model-v2'`.
 - `useStudioBatches.ts`: `useStudioBatches(uid)` returns `{ batches, addBatch, updateJoke, updateJokes, findJoke }`.
-- `useJokeGeneration.ts`: `useJokeGeneration(user, onGenerated)` returns `{ generate, isGenerating, progressStage, progressModel, requestId, error, elapsedSeconds }`. Also exports the `GenerationRequest` type.
+- `useJokeGeneration.ts`: `useJokeGeneration(user, onGenerated)` returns `{ generate, cancel, cancelled, isGenerating, progressStage, progressModel, requestId, error, elapsedSeconds }`. Also exports the `GenerationRequest` type.
 - `useGenerationFeedback.ts`: `useGenerationFeedback(user: TokenSource)` returns `{ feedback, counts, status, resetting, removing, load, record, remove, reset }`. Also exports the `LoadStatus` (`'loading' | 'ready' | 'error'`) and `GenerationFeedbackApi` types.
 - `useJokeSamples.ts`: `useJokeSamples(user: TokenSource & { uid })` returns `{ samples, status, pending, importing, load, add, setActive, remove, importFiveStar, hasSample, isAdding }`. Also exports the `AddSampleOutcome` (`'created' | 'existing' | 'limit' | 'error'`), `ImportReport`, and `JokeSamplesApi` types.
 
@@ -35,6 +35,7 @@ tests elsewhere (for example
 - `use-toast`: `TOAST_LIMIT = 1`, so a new toast replaces the current one. The comment block in `use-toast.ts` defines the copy and variant conventions: `JokeContext.handleApiCall` announces errors once, and destructive titles start with "Couldn't ".
 - `useRememberedModel`: only values that pass `isGeminiModel` are stored or returned. An invalid or unreadable stored value falls back to `DEFAULT_GENERATE_MODEL`. `choose` ignores values that are not in the catalog.
 - `useJokeGeneration`: only one request can run at a time. The `generation` ref blocks a second call made in the same render. Results that arrive after unmount, or for a request that is no longer current, are ignored.
+- `useJokeGeneration`: `cancel()` aborts the running request without a toast or an error and sets `cancelled` until the next `generate`. Its late results are ignored.
 - `useJokeGeneration`: the response must pass `GenerationResultSchema.safeParse`; otherwise the hook raises an error.
 - `useGenerationFeedback`: a `loadSequence` counter discards list responses that are out of date. `applyRecord` replaces the record matched by id or by `normalizeJokeKey(jokeText)` and keeps `liked`/`disliked` counts at 0 or above. In `isLiked`, a joke counts as liked when `vote === 'up'`, or when it is saved and the vote is not `'down'`.
 - `useGenerationFeedback`: `record` throws when the request fails, so the caller can roll back.
@@ -42,6 +43,7 @@ tests elsewhere (for example
 - `useJokeSamples`: `add` refuses a new sample when `TASTE_LIMITS.maxSamples` is reached. It also handles server limit errors (`code === 'SAMPLE_LIMIT'`, `status === 409`, or a message containing `SAMPLE_LIMIT`). A ref-based set of keys prevents adding the same normalized text twice at once.
 - `useJokeSamples`: `setActive` updates the list before the server answers and rolls back on failure. `importFiveStar` will not start while an import is running. It keeps only texts that pass `isUsableText` (at most `JOKE_GENERATION_LIMITS.contextTextChars` characters, with a non-empty normalized key) and stops at the sample cap.
 - `useStudioBatches`, `useJokeGeneration`, `useGenerationFeedback`, `useJokeSamples`: their doc comments say to mount them under a parent keyed by uid. `useStudioBatches` reads storage only once, when it first mounts.
+- `useStudioBatches`: `updateJoke` and `updateJokes` also work after unmount. They update the studio mounted since for the same uid (module-level `mountedUpdaters`), or else the stored batches. They never write when nothing is stored, so a sign-out stays clean.
 - All async Studio hooks check a `mounted` ref and skip state updates and toasts after unmount.
 
 ## Side Effects
@@ -51,7 +53,7 @@ tests elsewhere (for example
 - `use-mobile`: subscribes to `window.matchMedia('(max-width: 767px)')` change events and reads `window.innerWidth`.
 - `useRememberedModel`: reads and writes `window.localStorage` under the `jokehub:studio-model-v2` key. Storage errors are ignored.
 - `useStudioBatches`: reads and writes batches in `sessionStorage` through `readStoredBatches` and `writeStoredBatches` from `src/lib/studioBatches.ts`. It writes on every `batches` or `uid` change.
-- `useJokeGeneration`: sends `POST /api/generate-joke` with a Firebase ID token (`Authorization: Bearer`) and accepts `application/x-ndjson` streaming responses. When the response is not `application/x-ndjson` or has no body, it reads it with `response.json()`. On a non-OK response the error message is the JSON `error` field, falling back to `API request failed with status N`. Reads the `x-request-id` header, runs a one-second elapsed-time interval while generating, aborts the request with `AbortController` on unmount, and shows toasts.
+- `useJokeGeneration`: sends `POST /api/generate-joke` with a Firebase ID token (`Authorization: Bearer`) and accepts `application/x-ndjson` streaming responses. When the response is not `application/x-ndjson` or has no body, it reads it with `response.json()`. On a non-OK response the error message is the JSON `error` field, falling back to `API request failed with status N`. Reads the `x-request-id` header, runs a one-second elapsed-time interval while generating, aborts the request with `AbortController` on unmount or `cancel()`, and shows toasts.
 - `useGenerationFeedback`: makes authenticated HTTP calls through `src/services/tasteService.ts` (`listFeedback`, `setFeedback`, `clearFeedback`). Shows toasts and logs errors with `console.error`.
 - `useJokeSamples`: makes authenticated HTTP calls through `src/services/tasteService.ts` (`listSamples`, `createSample`, `updateSample`, `deleteSample`). Its Firestore reads go through `jokeService.fetchUserFiveStarJokes(uid)` in `src/services/jokeService.ts`. Shows toasts and logs errors with `console.error`.
 - `useJokeFilters`, `useUserCategories`: read `AuthContext` (`useAuth`). `useUserCategories` also reads `JokeContext` (`useJokes`).

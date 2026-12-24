@@ -60,10 +60,10 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - Types: `TasteExample` and `TasteProfile`.
   - Functions: `emptyTasteProfile()` and `isEmptyTasteProfile(profile)`.
 - `studioBatches.ts`:
-  - Constant: `STUDIO_BATCH_LIMIT` (`5`).
+  - Constant: `STUDIO_BATCH_LIMIT` (`5`). `savesInFlight` is a module-level `Set` of the card ids whose save is still running in this tab.
   - Types: `StudioJoke`, `StudioJokeStatus`, `StudioBatch`, and `StorageLike`.
-  - Storage functions: `studioBatchesKey(uid)`, `sessionStorageOrNull()`, `readStoredBatches`, `writeStoredBatches`, and `clearAllStoredBatches`.
-  - Other functions: `prependBatch`, `recentGeneratedHistory`, and `studioId(prefix)`.
+  - Storage functions: `studioBatchesKey(uid)`, `sessionStorageOrNull()`, `readStoredBatches`, `writeStoredBatches`, `studioDraftKey(uid)`, `readStoredDraft`, `writeStoredDraft`, and `clearAllStoredBatches`.
+  - Other functions: `prependBatch`, `recentGeneratedHistory`, `shortBatchNotice(returned, requested)` (null for a full batch), and `studioId(prefix)`.
 
 ### Feed filters (URL-derived)
 - `jokeFilters.ts`:
@@ -76,7 +76,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - Types: `RatingRange`, `UnratedBucket`, and `CommunityRatingBucket`.
   - Functions: `isUnratedBucket`, `communityRatingBucket(stars)`, `matchesCommunityRatingBucket(bucket, joke)`, and `ratingBucketLabel(stars)`.
 - `ratingFilterDegrade.ts`: `shouldDegradeRatingFilter(error, filters)` decides when to drop the rating filter from the query (see Invariants).
-- `text.ts`: `generateKeywords(text)`, `generateSearchTokens(search)`, and `MAX_SEARCH_TOKENS` (`10`).
+- `text.ts`: `generateKeywords(text)`, `generateSearchTokens(search)`, `MAX_SEARCH_TOKENS` (`10`), and `reuseCasing(name, existing)`, which returns the first existing name equal but for casing and outer spaces, else `name`.
 
 ### UI copy, accessibility, and navigation helpers
 - `feedAnnounce.ts`: `FeedCountSnapshot`, `FeedSnapshot`, `describeFeedAppend`, `describeFeedStatus`, and `describeFeedTally`.
@@ -172,11 +172,12 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - In `FeedbackUpsertSchema`, the vote `'none'` becomes `null`.
 - **Stored studio batches:**
   - `readStoredBatches` returns `[]` on a missing value, a parse failure, a validation failure, or any thrown error.
-  - It keeps the first `STUDIO_BATCH_LIMIT` batches and resets status `'saving'` to `'idle'`.
+  - It keeps the first `STUDIO_BATCH_LIMIT` batches and resets status `'saving'` to `'idle'`, except for cards in `savesInFlight`.
   - `prependBatch` also caps the list at 5.
   - `recentGeneratedHistory` is capped at `recentGeneratedJokes`.
   - Storage write and clear errors are swallowed.
-  - `clearAllStoredBatches` removes every key with the prefix `jokehub:studio-batches:`.
+  - `clearAllStoredBatches` removes every key with the prefix `jokehub:studio-batches:` or `jokehub:studio-draft:`.
+  - `readStoredDraft` returns null for a missing or invalid draft, and while `savesInFlight` holds the draft's key. `writeStoredDraft` removes the key for a blank draft.
 
 ### Feed filters
 - **Parsing (`parseFiltersFromParams`):**
@@ -233,7 +234,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 - **`feedReturn.ts`:** reads and writes the `jokehub:last-feed-url` key on a storage object the caller passes in.
 - **`studioBatches.ts`:**
   - `sessionStorageOrNull` accesses `window.sessionStorage`.
-  - Batches are read and written under `jokehub:studio-batches:<uid>`.
+  - Batches are read and written under `jokehub:studio-batches:<uid>`, and the form draft under `jokehub:studio-draft:<uid>`.
   - `studioId` increments a module-level counter and reads `Date.now()` and `Math.random()`.
 - **`share.ts`:** `copyToClipboard` calls `writeText` on the clipboard object passed in.
 - **`generationProgress.ts`:** `readGenerationStream` consumes the given `ReadableStream`, calls `onFrame` for each frame, and cancels the reader in `finally`.

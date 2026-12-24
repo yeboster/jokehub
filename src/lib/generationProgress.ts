@@ -1,8 +1,9 @@
+/** No batch size here: the user picks the count and the server the number of candidates. */
 export const GENERATION_STAGE_LABELS = {
   examples: 'Loading examples',
-  generating: 'Writing six candidates',
+  generating: 'Writing candidates',
   reviewing: 'Reviewing quality',
-  selecting: 'Selecting three distinct jokes',
+  selecting: 'Selecting the best jokes',
   repairing: 'Improving weak candidates',
   'reviewing-repair': 'Reviewing improved candidates',
   'selecting-repair': 'Comparing improved jokes',

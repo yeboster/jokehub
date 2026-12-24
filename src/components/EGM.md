@@ -8,7 +8,7 @@ This directory holds the app's feature components: the add-joke form, a category
 
 `"use client"` is present in every direct file except `EmptyState.tsx`, `header.tsx` and `PageLoading.tsx`.
 
-- `AddJokeForm` (default): props `onAddJoke: (data: JokeFormValues) => Promise<void>`, `prefill?: JokeFormPrefill | null`, `onPrefillApplied?: (key) => void`. It also exports the types `JokeFormValues` and `JokeFormPrefill` (`{ key, text, category, source }`) [add-joke-form.tsx].
+- `AddJokeForm` (default): props `onAddJoke: (data: JokeFormValues) => Promise<void>`, `prefill?: JokeFormPrefill | null`, `onPrefillApplied?: (key) => void`, `initialDraft?: JokeFormDraft | null` (read on mount, counts as unsaved edits), `onDraftChange?: (values: JokeFormDraft) => void` (every field change and the reset after a save, not the mount). It also exports the types `JokeFormValues`, `JokeFormPrefill` (`{ key, text, category, source }`) and `JokeFormDraft` (`{ text, category, source }`) [add-joke-form.tsx].
 - `CategoryCombobox` (named and default, `forwardRef<HTMLButtonElement>`) and `CategoryComboboxProps`: props `value`, `onChange(category)`, `placeholder?`. Other `Button` props are forwarded to the trigger [CategoryCombobox.tsx].
 - `CSVImport` (default): props `onImport: (jokes: Omit<Joke, 'id' | 'used' | 'dateAdded' | 'userId'>[]) => Promise<void>` [csv-import.tsx].
 - `EmptyState` (default): props `icon`, `title`, `hint?`, `action?`, `className?`, `size?: 'default' | 'sm'` (`'default'`), `titleAs?: 'p' | 'h1' | 'h2'` (`'p'`) [EmptyState.tsx].

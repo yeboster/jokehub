@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  STUDIO_BATCH_LIMIT, clearAllStoredBatches, prependBatch, readStoredBatches, recentGeneratedHistory, studioBatchesKey, writeStoredBatches,
+  STUDIO_BATCH_LIMIT, clearAllStoredBatches, prependBatch, readStoredBatches, recentGeneratedHistory, readStoredDraft, studioBatchesKey, studioDraftKey, writeStoredBatches, writeStoredDraft,
   type StudioBatch,
 } from './studioBatches';
 
@@ -70,5 +70,21 @@ describe('batch list helpers', () => {
     const history = recentGeneratedHistory([newest, batch(1)]);
     expect(history).toEqual(['BATCH 1 JOKE 1!!!', 'batch 2 joke 1', 'batch 2 joke 2', 'batch 1 joke 0', 'batch 1 joke 2']);
     expect(recentGeneratedHistory([5, 4, 3, 2, 1].map(n => batch(n)))).toHaveLength(12);
+  });
+});
+
+describe('studio form draft', () => {
+  const draft = { text: 'Half a joke', category: '', source: '', jokeId: 'joke-1' };
+  it('round-trips per uid, removes a blank draft and survives bad storage', () => {
+    const storage = memoryStorage();
+    writeStoredDraft(storage, 'a', draft);
+    expect(readStoredDraft(storage, 'a')).toEqual(draft);
+    expect(readStoredDraft(storage, 'b')).toBeNull();
+    writeStoredDraft(storage, 'a', { text: ' ', category: '', source: '' });
+    expect(storage.data.size).toBe(0);
+    expect(readStoredDraft(memoryStorage({ [studioDraftKey('a')]: '{oops' }), 'a')).toBeNull();
+    expect(readStoredDraft(memoryStorage({ [studioDraftKey('a')]: '{"text":1}' }), 'a')).toBeNull();
+    expect(readStoredDraft(null, 'a')).toBeNull();
+    expect(() => writeStoredDraft(null, 'a', draft)).not.toThrow();
   });
 });

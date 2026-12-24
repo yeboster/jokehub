@@ -132,3 +132,25 @@ describe('AddJokeForm', () => {
     expect(applied).toHaveBeenLastCalledWith('k2');
   });
 });
+
+describe('AddJokeForm drafts', () => {
+  const saved = { text: 'Half a joke', category: 'Work', source: 'Me' };
+  it('starts from the draft, reports edits, reports empty after a save, and guards the draft against Edit', async () => {
+    const onDraftChange = vi.fn();
+    const draw = (prefill: JokeFormPrefill | null = null) => settle(() => root.render(
+      <AddJokeForm onAddJoke={async () => {}} prefill={prefill} initialDraft={saved} onDraftChange={onDraftChange} />,
+    ));
+    await draw();
+    expect([text().value, category().value, source().value]).toEqual(['Half a joke', 'Work', 'Me']);
+    expect(onDraftChange).not.toHaveBeenCalled();
+    await draw({ key: 'k1', text: 'Card A', category: 'Puns', source: 'AI Assistant' });
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+    const keep = [...document.querySelectorAll('[role="alertdialog"] button')].find(el => el.textContent === 'Keep editing') as HTMLButtonElement;
+    await settle(() => keep.click()); await settle();
+    await settle(() => typeInto(text(), 'Half a joke, and the rest'));
+    expect(onDraftChange).toHaveBeenLastCalledWith({ ...saved, text: 'Half a joke, and the rest' });
+    await submit();
+    expect(text().value).toBe('');
+    expect(onDraftChange).toHaveBeenLastCalledWith({ text: '', category: '', source: '' });
+  });
+});

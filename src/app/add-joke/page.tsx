@@ -10,7 +10,7 @@ import type { User } from 'firebase/auth';
 import { useAuth } from '@/contexts/AuthContext';
 import { useJokes } from '@/contexts/JokeContext';
 import Header from '@/components/header';
-import AddJokeForm, { type JokeFormPrefill, type JokeFormValues } from '@/components/add-joke-form';
+import AddJokeForm, { type JokeFormDraft, type JokeFormPrefill, type JokeFormValues } from '@/components/add-joke-form';
 import PageLoading from '@/components/PageLoading';
 import GenerationControls, { type StudioCount } from '@/components/joke-studio/GenerationControls';
 import GeneratedBatch, { modelLabel } from '@/components/joke-studio/GeneratedBatch';
@@ -28,7 +28,7 @@ import { useRememberedModel } from '@/hooks/useRememberedModel';
 import { useStudioBatches } from '@/hooks/useStudioBatches';
 import { normalizeJokeKey, type JokeMode } from '@/lib/jokeGenerationContract';
 import { GENERATION_STAGE_LABELS } from '@/lib/generationProgress';
-import { clearAllStoredBatches, recentGeneratedHistory, sessionStorageOrNull, studioId, type StudioBatch, type StudioJoke } from '@/lib/studioBatches';
+import { clearAllStoredBatches, readStoredDraft, recentGeneratedHistory, savesInFlight, sessionStorageOrNull, studioDraftKey, studioId, writeStoredDraft, type StudioBatch, type StudioJoke } from '@/lib/studioBatches';
 import type { FeedbackUpsertInput, FeedbackVote } from '@/lib/tasteProfile';
 
 const AI_SOURCE = 'AI Assistant';
@@ -45,7 +45,7 @@ function batchContext(batch: Pick<StudioBatch, 'mode' | 'model' | 'topicHint' | 
 
 export default function AddJokePage() {
   const { user, loading } = useAuth();
-  // Signing out on this page drops the batches kept in this tab.
+  // Signing out on this page drops the batches and form draft kept in this tab.
   const signedIn = useRef(false);
   useEffect(() => {
     if (user) signedIn.current = true;
@@ -99,6 +99,9 @@ function AddJokeSession() {
 }
 
 type EditLink = { jokeId: string; batch: Pick<StudioBatch, 'mode' | 'model' | 'topicHint' | 'requestId'> };
+function editLinkFor(batch: StudioBatch, joke: StudioJoke): EditLink {
+  return { jokeId: joke.id, batch: { mode: batch.mode, model: batch.model, topicHint: batch.topicHint, requestId: batch.requestId } };
+}
 /** What the server should hold for one card's generated text. */
 type CardFeedback = { vote: FeedbackVote | null; reason?: string; saved: boolean };
 
@@ -119,10 +122,16 @@ function JokeStudio({ user }: { user: User }) {
   const [useTasteProfile, setUseTasteProfile] = useState(true);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [prefill, setPrefill] = useState<JokeFormPrefill | null>(null);
-  const [editing, setEditing] = useState<EditLink | null>(null);
   const [formSaving, setFormSaving] = useState(false);
 
   const { batches, addBatch, updateJoke, updateJokes, findJoke } = useStudioBatches(user.uid);
+  const [restoredDraft] = useState(() => readStoredDraft(sessionStorageOrNull(), user.uid));
+  // A restored draft keeps its card, unless that card was saved or dropped meanwhile.
+  const [editing, setEditing] = useState<EditLink | null>(() => {
+    const batch = batches.find(entry => entry.jokes.some(joke => joke.id === restoredDraft?.jokeId));
+    const joke = batch?.jokes.find(entry => entry.id === restoredDraft?.jokeId);
+    return batch && joke?.status === 'idle' ? editLinkFor(batch, joke) : null;
+  });
   const feedback = useGenerationFeedback(user);
   const samples = useJokeSamples(user);
   const generation = useJokeGeneration(user, ({ result, request, requestId }) => {
@@ -143,15 +152,16 @@ function JokeStudio({ user }: { user: User }) {
     setExpanded({ [batch.id]: true, ...(focusedBatch ? { [focusedBatch]: true } : {}) });
   });
 
+  // The buttons that start a run elsewhere disappear or disable; focus moves here.
+  const generateButton = useRef<HTMLButtonElement>(null);
   const mounted = useRef(true);
   useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const editLink = useRef<EditLink | null>(null);
+  const editLink = useRef<EditLink | null>(editing);
   // Edit links waiting for the form to accept their prefill.
   const pendingLinks = useRef(new Map<string, EditLink>());
-  const saving = useRef(new Set<string>());
   const feedbackOps = useRef(new Map<string, number>());
   // Per card: the state the server should end with, and a write queue so
   // writes land in order. Each write sends the whole state.
@@ -179,11 +189,21 @@ function JokeStudio({ user }: { user: User }) {
     }
   }, [feedback, feedbackFailed]);
 
-  const handleGenerate = () => {
+  const startGeneration = (settings: { topicHint: string; mode: JokeMode; count: number }) => {
     void generation.generate({
-      topicHint: topicHint.trim(), model, temperature, count, mode, useTasteProfile,
+      ...settings, model, temperature, useTasteProfile,
       recentGeneratedJokes: recentGeneratedHistory(batches),
     });
+  };
+  const handleGenerate = () => startGeneration({ topicHint: topicHint.trim(), mode, count });
+  // The short batch's own topic and style: the controls may have changed since.
+  const handleGenerateMissing = (batch: StudioBatch, missing: number) => {
+    generateButton.current?.focus();
+    startGeneration({ topicHint: batch.topicHint, mode: batch.mode, count: missing });
+  };
+  const handleRetry = () => {
+    generateButton.current?.focus();
+    handleGenerate();
   };
 
   const currentFeedback = (joke: StudioJoke): CardFeedback =>
@@ -214,25 +234,25 @@ function JokeStudio({ user }: { user: User }) {
 
   const handleSave = async (target: StudioJoke) => {
     const found = findJoke(target.id);
-    if (!found || found.joke.status !== 'idle' || saving.current.has(target.id)) return;
+    if (!found || found.joke.status !== 'idle' || savesInFlight.has(target.id)) return;
     const { batch, joke } = found;
-    saving.current.add(joke.id);
+    savesInFlight.add(joke.id);
     updateJoke(joke.id, entry => ({ ...entry, status: 'saving' }));
     // A direct save ends any edit of the same card; the form keeps its text.
     if (editLink.current?.jokeId === joke.id) { editLink.current = null; setEditing(null); }
     try {
       const id = await addJoke({ text: joke.jokeText, category: joke.category, source: AI_SOURCE });
       if (!id) throw new Error('The joke was not saved.');
-      if (!mounted.current) return;
+      // Also after leaving the studio: a card that forgets its save invites a duplicate.
       updateJoke(joke.id, entry => ({ ...entry, status: 'saved', savedJokeId: id, savedText: joke.jokeText }));
-      announceSaved(id);
+      if (mounted.current) announceSaved(id);
       markSavedFeedback(joke, batch);
     } catch (error) {
       // The context has already announced the failure.
       console.error('Error saving generated joke:', error);
-      if (mounted.current) updateJoke(joke.id, entry => ({ ...entry, status: 'idle' }));
+      updateJoke(joke.id, entry => ({ ...entry, status: 'idle' }));
     } finally {
-      saving.current.delete(joke.id);
+      savesInFlight.delete(joke.id);
     }
   };
 
@@ -277,7 +297,7 @@ function JokeStudio({ user }: { user: User }) {
   const handleEdit = (batch: StudioBatch, joke: StudioJoke) => {
     if (formSaving) return;
     const key = studioId('edit');
-    pendingLinks.current.set(key, { jokeId: joke.id, batch: { mode: batch.mode, model: batch.model, topicHint: batch.topicHint, requestId: batch.requestId } });
+    pendingLinks.current.set(key, editLinkFor(batch, joke));
     setPrefill({ key, text: joke.jokeText, category: joke.category, source: AI_SOURCE });
   };
 
@@ -291,23 +311,43 @@ function JokeStudio({ user }: { user: User }) {
     setEditing(link);
   }, []);
 
+  const draftValues = useRef<JokeFormDraft | null>(restoredDraft);
+  const storeDraft = useCallback(() => {
+    if (draftValues.current) writeStoredDraft(sessionStorageOrNull(), user.uid, { ...draftValues.current, jokeId: editLink.current?.jokeId });
+  }, [user.uid]);
+  const handleDraftChange = useCallback((values: JokeFormDraft) => {
+    draftValues.current = { text: values.text, category: values.category, source: values.source };
+    storeDraft();
+  }, [storeDraft]);
+  // The link can change while the text does not (Edit, "Stop linking").
+  useEffect(() => { storeDraft(); }, [editing, storeDraft]);
+
   const stopEditing = () => { editLink.current = null; setEditing(null); };
+
+  /** The form that would report its reset is gone; drop the draft unless a newer one replaced it. */
+  const forgetSavedDraft = (text: string) => {
+    savesInFlight.delete(studioDraftKey(user.uid));
+    const storage = sessionStorageOrNull();
+    if (readStoredDraft(storage, user.uid)?.text === text) writeStoredDraft(storage, user.uid, { text: '', category: '', source: '' });
+  };
 
   const handleFormSave = async (data: JokeFormValues) => {
     const link = editLink.current;
+    const draftKey = studioDraftKey(user.uid);
     setFormSaving(true);
+    savesInFlight.add(draftKey);
     // The linked card cannot also be saved from its own button meanwhile.
-    if (link) { saving.current.add(link.jokeId); updateJoke(link.jokeId, entry => ({ ...entry, status: 'saving' })); }
+    if (link) { savesInFlight.add(link.jokeId); updateJoke(link.jokeId, entry => ({ ...entry, status: 'saving' })); }
     try {
       // Deliberately no catch: `AddJokeForm` resets only when this resolves,
       // so a failed write must reject and keep the user's text. The context
       // announces the failure.
       const id = await addJoke(data);
       if (!id) throw new Error('The joke was not saved.');
-      if (!mounted.current) return;
-      announceSaved(id);
+      if (mounted.current) announceSaved(id);
+      else forgetSavedDraft(data.text);
       if (!link) return;
-      if (editLink.current === link) { editLink.current = null; setEditing(null); }
+      if (editLink.current === link) { editLink.current = null; if (mounted.current) setEditing(null); }
       updateJoke(link.jokeId, entry => ({ ...entry, status: 'saved', savedJokeId: id, savedText: data.text }));
       const found = findJoke(link.jokeId);
       if (found && normalizeJokeKey(data.text) === normalizeJokeKey(found.joke.jokeText)) {
@@ -318,10 +358,11 @@ function JokeStudio({ user }: { user: User }) {
         void recordSave({ jokeText: data.text, category: data.category, saved: true, ...batchContext(link.batch) });
       }
     } catch (error) {
-      if (link && mounted.current) updateJoke(link.jokeId, entry => entry.status === 'saving' ? { ...entry, status: 'idle' } : entry);
+      if (link) updateJoke(link.jokeId, entry => entry.status === 'saving' ? { ...entry, status: 'idle' } : entry);
       throw error;
     } finally {
-      if (link) saving.current.delete(link.jokeId);
+      savesInFlight.delete(draftKey);
+      if (link) savesInFlight.delete(link.jokeId);
       if (mounted.current) setFormSaving(false);
     }
   };
@@ -350,7 +391,7 @@ function JokeStudio({ user }: { user: User }) {
     ? progressStage
       ? `${GENERATION_STAGE_LABELS[progressStage]}…${progressModel ? ` (${modelLabel(progressModel)})` : ''}`
       : 'Connecting securely…'
-    : '';
+    : generation.cancelled ? 'Generation cancelled.' : '';
 
   return (
     /*
@@ -362,10 +403,13 @@ function JokeStudio({ user }: { user: User }) {
     <MotionConfig reducedMotion="user">
       <div className="container mx-auto px-4 py-8 sm:px-6 md:py-12">
         <Header title="Craft a New Joke" />
-        <div className="grid lg:grid-cols-3 gap-8 max-w-6xl mx-auto">
+        {/* One column on a phone, in DOM order: the samples and feedback lists
+            can run to dozens of items, so they come after the assistant. On
+            large screens they sit under the form, beside the assistant. */}
+        <div className="grid gap-8 lg:grid-cols-3 lg:grid-rows-[auto_1fr] lg:gap-y-6 max-w-6xl mx-auto">
 
-          {/* Left column: form, then samples and what the AI learns */}
-          <div className="lg:col-span-1 flex flex-col gap-6">
+          {/* Left column, top: the form */}
+          <div className="flex flex-col gap-6">
             <Card>
               <CardHeader>
                 <CardTitle as="h2" className="flex items-center">
@@ -379,20 +423,17 @@ function JokeStudio({ user }: { user: User }) {
                 )}
               </CardHeader>
               <CardContent>
-                <AddJokeForm onAddJoke={handleFormSave} prefill={prefill} onPrefillApplied={handlePrefillApplied} />
+                <AddJokeForm onAddJoke={handleFormSave} prefill={prefill} onPrefillApplied={handlePrefillApplied} initialDraft={restoredDraft} onDraftChange={handleDraftChange} />
               </CardContent>
             </Card>
 
             <Button variant="outline" onClick={() => router.push('/jokes')} className="w-full">
               <ArrowLeft className="mr-2 h-4 w-4" /> Back to Jokes List
             </Button>
-
-            <SamplesPanel samples={samples} />
-            <TastePanel feedback={feedback} onRemoved={handleFeedbackRemoved} onReset={handleFeedbackReset} />
           </div>
 
           {/* Right column: AI assistant and batches */}
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-2 lg:col-start-2 lg:row-span-2 lg:row-start-1">
             <Card>
               <CardHeader>
                 <CardTitle as="h2" className="flex items-center">
@@ -410,14 +451,16 @@ function JokeStudio({ user }: { user: User }) {
                   mode={mode} onModeChange={setMode}
                   count={count} onCountChange={setCount}
                   useTasteProfile={useTasteProfile} onUseTasteProfileChange={setUseTasteProfile}
-                  isGenerating={isGenerating} onGenerate={handleGenerate}
+                  isGenerating={isGenerating} onGenerate={handleGenerate} onCancel={generation.cancel}
+                  generateButtonRef={generateButton}
                 />
 
                 {/* Always in the DOM so it is a live region *before* the text
                     changes — a role="status" that mounts with its message
                     already inside it does not announce. */}
                 <div role="status" aria-live="polite" className="text-sm text-center text-muted-foreground">{statusText}</div>
-                {(isGenerating || generationError || batches.length > 0) && (
+                {/* Only about a run of this visit, not batches restored from an earlier one. */}
+                {(isGenerating || generationError || requestId || elapsedSeconds > 0) && (
                   <div className="space-y-1 text-center text-xs text-muted-foreground">
                     <p>Elapsed: {elapsedSeconds}s</p>
                     {requestId && <p className="break-all">Request ID: <code className="select-all">{requestId}</code></p>}
@@ -428,7 +471,7 @@ function JokeStudio({ user }: { user: User }) {
                     <p className="font-medium">Couldn&apos;t generate jokes</p>
                     <p className="text-sm">{generationError}</p>
                     {requestId && <p className="text-xs break-all">Request ID: <code className="select-all">{requestId}</code></p>}
-                    <Button variant="outline" onClick={handleGenerate} disabled={isGenerating}>Try again</Button>
+                    <Button variant="outline" onClick={handleRetry} disabled={isGenerating}>Try again</Button>
                   </div>
                 )}
 
@@ -468,6 +511,8 @@ function JokeStudio({ user }: { user: User }) {
                           inSamples={samples.hasSample}
                           addingSample={samples.isAdding}
                           editLocked={formSaving}
+                          onGenerateMissing={handleGenerateMissing}
+                          isGenerating={isGenerating}
                         />
                       ))}
                     </div>
@@ -475,6 +520,12 @@ function JokeStudio({ user }: { user: User }) {
                 )}
               </CardContent>
             </Card>
+          </div>
+
+          {/* Left column, below the form: samples and what the AI learns */}
+          <div className="flex flex-col gap-6 lg:col-start-1 lg:row-start-2">
+            <SamplesPanel samples={samples} />
+            <TastePanel feedback={feedback} onRemoved={handleFeedbackRemoved} onReset={handleFeedbackReset} />
           </div>
         </div>
       </div>
