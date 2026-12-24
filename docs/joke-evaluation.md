@@ -1,6 +1,40 @@
 # Frozen joke evaluation v1
 
-Evaluation tooling only. **Bundled captures and ratings are synthetic demonstrations, not humor, safety, originality, repair efficacy, uplift or significance evidence.** No provider adapter bundled. No paid comparison was executed. Offline commands do not initialize Genkit, Firebase, dotenv or application runtime.
+## Compare two versions of the generator
+
+This runs the real generation flow of two commits on the same requests, then lets you pick the funnier batch without knowing which commit wrote it. **It makes billable Gemini calls.** The bundled `requests.flow.v1.json` has 10 requests. A request normally takes 2 model calls, or 4 when a short batch is topped up, so expect 20 to 40 calls per version. `--max-model-calls` is a hard cap per version.
+
+Run from a clean checkout of the new version, with dependencies installed. Both versions must have the same dependencies, because the old checkout borrows `node_modules`.
+
+```sh
+OLD=8e5500c                       # commit to compare against
+KEYS="$PWD/.env.local"            # file that defines GEMINI_API_KEY or GOOGLE_API_KEY
+NEW="$PWD"; EVAL="$(mktemp -d /tmp/joke-evaluation.XXXXXX)"
+CLI="$NEW/scripts/joke-evaluation/cli.ts"; REQ="$NEW/scripts/joke-evaluation/fixtures/requests.flow.v1.json"
+git worktree add --detach "$EVAL/old" "$OLD" && ln -s "$NEW/node_modules" "$EVAL/old/node_modules"
+
+# 1. Free check: same steps with canned answers, no model call. Compare the prompts if you like.
+(cd "$EVAL/old" && node --import tsx "$CLI" capture-flow --dry-run --variant old --max-model-calls 60 --requests "$REQ" --out "$EVAL/dry-old")
+(cd "$NEW" && node --import tsx "$CLI" capture-flow --dry-run --variant new --max-model-calls 60 --requests "$REQ" --out "$EVAL/dry-new")
+
+# 2. Billable capture.
+(cd "$EVAL/old" && node --env-file="$KEYS" --import tsx "$CLI" capture-flow --allow-live --variant old --max-model-calls 60 --requests "$REQ" --out "$EVAL/cap-old")
+(cd "$NEW" && node --env-file="$KEYS" --import tsx "$CLI" capture-flow --allow-live --variant new --max-model-calls 60 --requests "$REQ" --out "$EVAL/cap-new")
+
+# 3. Blind rating, then the result.
+node --import tsx "$CLI" prepare --requests "$REQ" --old "$EVAL/cap-old/capture.json" --new "$EVAL/cap-new/capture.json" --seed "$(date +%s)" --out "$EVAL/packet"
+node --import tsx "$CLI" rate --blind "$EVAL/packet/blind.json" --rater me --out "$EVAL/ratings.json"
+node --import tsx "$CLI" summarize --blind "$EVAL/packet/blind.json" --key "$EVAL/packet/key.json" --ratings "$EVAL/ratings.json" --old "$EVAL/cap-old/capture.json" --new "$EVAL/cap-new/capture.json" --out "$EVAL/summary.json"
+git worktree remove --force "$EVAL/old"
+```
+
+- `capture-flow` measures the checkout in the working directory, and refuses uncommitted changes under `src`. It writes `capture.json` and `prompts.json` (every prompt sent).
+- The process must load its key itself; the tool never reads environment files.
+- A case answered by a backup model fails with `BACKUP_MODEL_USED`, since it would not compare the same model. On a rate-limited free tier add `--pause-ms 15000`, and use `--model` to choose another model.
+- The requests carry no taste profile, star-rated examples or Firestore data, so this measures prompts and selection, not personalization.
+- Ten requests and one rater show large differences only. Repeat with other seeds and requests before trusting a small one.
+
+Evaluation tooling only. **Bundled captures and ratings are synthetic demonstrations, not humor, safety, originality, repair efficacy, uplift or significance evidence.** No paid comparison was executed. Offline commands do not initialize Genkit, Firebase, dotenv or application runtime.
 
 ## Offline demonstration
 
@@ -27,8 +61,8 @@ Synthetic ratings match seed `demo-v1` and exact bundled captures. Other seed/ca
 ## Freezing real comparisons and human ratings
 
 1. Freeze requests and old/new captures, preserving every planned case including failures. Use full source revision for live captures, not branch name; metadata is a provenance declaration, not proof adapter executed that tree.
-2. `prepare` validates strict v1 schemas, case coverage, canonical SHA-256 fixture/input hashes, distinct variants, same effective supported model and temperature. Input omission resolves to capture settings; unknown fields rejected. Frozen v1 catalog/caps mirror approved request contract structurally without production imports: topic500, text2000, prefilled25, exemplar10, recent12; finite temperature0–2. Catalog changes need explicit version review.
-3. Preserve `key.json` separately from raters. Tool creates directories mode0700 and files0600; operational access controls still required. Share **only** `blind.json` plus rubric instructions. Packet contains request/dimensions, three-joke slots or neutral unavailable slots; no commits, variant IDs, capture hashes, seed, telemetry or error traces.
+2. `prepare` validates strict v1 schemas, case coverage, canonical SHA-256 fixture/input hashes, distinct variants, same effective supported model and temperature. Input omission resolves to capture settings; unknown fields rejected. Frozen v1 catalog/caps mirror approved request contract structurally without production imports: topic500, text2000, prefilled25, exemplar10, recent12, library1000, optional count1–5; finite temperature0–2. Without count a batch holds exactly three jokes, with count one to `count`. Catalog changes need explicit version review.
+3. Preserve `key.json` separately from raters. Tool creates directories mode0700 and files0600; operational access controls still required. Share **only** `blind.json` plus rubric instructions. Packet contains request/dimensions, joke slots or neutral unavailable slots; no commits, variant IDs, capture hashes, seed, telemetry or error traces.
 4. Collect `ratings.json` with `schemaVersion:1`, packet ID, `ratingKind:"human"`, `rows`. Each row: known `caseId`, pseudonymous nonempty `raterId`, `preference:"A"|"B"|"tie"|"unrateable"`, optional A/B rubric objects, optional reason≤2000. Case/rater pairs unique. Rubric integer1–5: `requestFit`, `clarity`, `earnedSurprise`, `naturalWording`, `originality`, `diversity`. Optional `safeForGeneralAudience`: true/false/null. Missing score remains unknown, not zero. No scores for unavailable slot; any failure-containing case must be unrateable, never preferred available side or tie. Example row:
 
 ```json
@@ -47,7 +81,7 @@ Telemetry retains null unknowns and measured zero. Known totals carry measured/u
 
 ## Trusted adapter harness — not authorized for this mission
 
-`capture-live` requires literal `--allow-live`, positive integer `--max-model-calls`, explicit positive `--max-cases`, trusted adapter path, pinned old/new40-hex revisions, declared2/4 call ceilings, requests and exclusive output directory. All complete worst-case allocation validated **before dynamic adapter import**. No adapter exists here for paid models. Do not run command below without separate authorization and audited adapter.
+`capture-live` requires literal `--allow-live`, positive integer `--max-model-calls`, explicit positive `--max-cases`, trusted adapter path, pinned old/new40-hex revisions, declared2/4 call ceilings, requests and exclusive output directory. All complete worst-case allocation validated **before dynamic adapter import**. No adapter exists here for paid models; `capture-flow` above needs none. Do not run command below without separate authorization and audited adapter.
 
 ```sh
 # Template ONLY. Not executed; placeholders need separately audited adapter/revisions.

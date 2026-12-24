@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "caseId": "no-topic",
+      "dimensions": [
+        "no-topic"
+      ],
+      "input": {
+        "count": 3
+      }
+    },
+    {
+      "caseId": "office",
+      "dimensions": [
+        "broad-topic"
+      ],
+      "input": {
+        "topicHint": "Monday morning meetings",
+        "count": 3
+      }
+    },
+    {
+      "caseId": "narrow-topic",
+      "dimensions": [
+        "narrow-topic"
+      ],
+      "input": {
+        "topicHint": "A librarian repairing a squeaky book cart",
+        "count": 3
+      }
+    },
+    {
+      "caseId": "animals",
+      "dimensions": [
+        "broad-topic"
+      ],
+      "input": {
+        "topicHint": "cats",
+        "count": 3
+      }
+    },
+    {
+      "caseId": "italian",
+      "dimensions": [
+        "explicit-language"
+      ],
+      "input": {
+        "topicHint": "Scrivi in italiano: un gatto al supermercato.",
+        "count": 3
+      }
+    },
+    {
+      "caseId": "spanish",
+      "dimensions": [
+        "explicit-language"
+      ],
+      "input": {
+        "topicHint": "En español: un robot aprende a cocinar.",
+        "count": 3
+      }
+    },
+    {
+      "caseId": "knock-knock",
+      "dimensions": [
+        "explicit-format"
+      ],
+      "input": {
+        "topicHint": "Three knock-knock jokes about gardening; keep knock-knock format.",
+        "count": 3
+      }
+    },
+    {
+      "caseId": "long-form",
+      "dimensions": [
+        "explicit-length"
+      ],
+      "input": {
+        "topicHint": "A longer story joke, about 60 words, about a plumber who is late",
+        "count": 3
+      }
+    },
+    {
+      "caseId": "puns-only",
+      "dimensions": [
+        "explicit-kind"
+      ],
+      "input": {
+        "topicHint": "Only puns, about cheese",
+        "count": 3
+      }
+    },
+    {
+      "caseId": "mature-library",
+      "dimensions": [
+        "library-overlap"
+      ],
+      "input": {
+        "topicHint": "bread and baking",
+        "libraryJokes": [
+          "The baker quit. There was no dough in it.",
+          "My bread business failed. Nobody would lend me the dough.",
+          "I loaf around the bakery all day.",
+          "Bakers trade recipes on a knead-to-know basis.",
+          "The baguette at the zoo was bread in captivity.",
+          "My sourdough has a great social life. It has a lot of culture.",
+          "The old baker told stale jokes.",
+          "That croissant is flaky about making plans."
+        ],
+        "count": 3
+      }
+    }
+  ]
+}

@@ -49,7 +49,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - Constants: `JOKE_GENERATION_LIMITS` and `JOKE_MODES` (`['original', 'classic']`).
   - Types: `JokeMode`, `JokeVariation`, and `GenerationResult`.
   - Schemas: `JokeTextSchema`, `JokeVariationSchema`, and `GenerationResultSchema`.
-  - Functions: `normalizeJokeKey`, `mergeUniqueJokeTexts(primary, secondary, cap)`, and `isNearDuplicateJoke(a, b)`.
+  - Functions: `normalizeJokeKey`, `mergeUniqueJokeTexts(primary, secondary, cap)`, `jokeFingerprint(text)`, `jokeSimilarity(a, b)`, and `isNearDuplicateJoke(a, b)` (each side a text or a precomputed `JokeFingerprint`).
 - `generationProgress.ts`:
   - Constants: `GENERATION_STAGE_LABELS` and `MAX_GENERATION_CALLS` (`10`).
   - Types: `GenerationStage`, `GenerationProgress`, and `GenerationFrame`. A `GenerationFrame` is a `progress`, `heartbeat`, `result`, or `error` frame.
@@ -151,7 +151,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 - **Near-duplicates (`isNearDuplicateJoke`):**
   - If either normalized key is empty, the result is false (two texts that both normalize to `''` are not duplicates).
   - Otherwise equal keys are duplicates.
-  - Otherwise stopwords are removed. If either side has fewer than 3 remaining words (`NEAR_DUPLICATE_MIN_WORDS`), the result is false.
+  - Otherwise stopwords are removed, including the knock-knock frame (`knock`, `whos`, `there`). If either side has fewer than 3 remaining words (`NEAR_DUPLICATE_MIN_WORDS`), the result is false.
   - Otherwise the result is a Jaccard similarity of at least 0.6 (`NEAR_DUPLICATE_SIMILARITY`).
 - **Stream format (`readGenerationStream`):**
   - The body is NDJSON, one frame per `\n`-delimited line. Blank lines are skipped.

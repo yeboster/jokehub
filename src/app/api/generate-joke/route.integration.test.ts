@@ -63,7 +63,8 @@ describe('generation route → real flow integration', () => {
     vi.stubEnv('JOKEHUB_ENABLE_JOKE_REPAIR', 'true');
     const replacements = candidates.map(joke => ({ ...joke, jokeText: `Repaired ${joke.jokeText}` }));
     mocks.generate.mockResolvedValueOnce({ output: { jokes: candidates } }).mockResolvedValueOnce({ output: verdict() })
-      .mockResolvedValueOnce({ output: { jokes: replacements } }).mockResolvedValueOnce({ output: verdict() });
+      .mockResolvedValueOnce({ output: { jokes: replacements } })
+      .mockResolvedValueOnce({ output: { rankings: verdict().rankings.map(row => ({ ...row, score: 10 })) } });
     const response = await POST(request({ recentGeneratedJokes: ['Candidate 0'], useServerExemplars: false }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ jokes: replacements.slice(0, 3), model: DEFAULT_GENERATE_MODEL, requestedCount: 3 });
@@ -74,7 +75,8 @@ describe('generation route → real flow integration', () => {
   it.each([
     // An invalid critic output is retried on each remaining model before failing closed.
     [{ rankings: [] }, 'Joke quality check failed. Please try again.', 4],
-    [{ rankings: verdict().rankings.map(row => ({ ...row, safeForGeneralAudience: false })) }, 'Could not produce three eligible, unique jokes. Please try again.', 2],
+    // Nothing eligible starts one top-up, whose unusable candidates are retried on each model.
+    [{ rankings: verdict().rankings.map(row => ({ ...row, safeForGeneralAudience: false })) }, 'Could not produce three eligible, unique jokes. Please try again.', 5],
   ])('propagates fail-closed errors through existing API error shape', async (output, error, calls) => {
     mocks.generate.mockResolvedValueOnce({ output: { jokes: candidates } }).mockResolvedValue({ output });
     const response = await POST(request({ useServerExemplars: false }));

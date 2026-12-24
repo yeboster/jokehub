@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
-  compareSelections, hasRepairTrigger, parseCriticRankings, repairFeedback, selectJokes,
+  compareSelections, hasRepairTrigger, parseCriticRankings, repairFeedback, screenCandidates, selectJokes,
   type CriticOutput, type JokeSelection,
 } from './joke-selection';
 
@@ -54,18 +54,51 @@ describe('joke-selection penalized subset search', () => {
     const gated = verdict(); gated.rankings.forEach(r => { r.safeForGeneralAudience = false; });
     expect(selectJokes(jokes, gated, [])).toBeNull();
   });
+  const noodle = 'What do you call a fake noodle? An impasta.';
+  const pasta = 'What do you call a fake pasta? An impasta.';
+  it('never returns two rewordings of one joke, even with different premise keys, and keeps the better one', () => {
+    const texts = jokes.map(c => ({ ...c })); texts[0].jokeText = noodle; texts[1].jokeText = pasta;
+    expect(selectJokes(texts, verdict([9, 10, 5, 5, 1, 1]), [])?.indices).toEqual([1, 2, 3]);
+    expect(selectJokes(texts.slice(0, 2), verdict([9, 10]), [], 2)?.indices).toEqual([1]);
+  });
+  it('finds the largest rewording-free subset instead of a greedy smaller one', () => {
+    // 1 rewords both 0 and 2; 0 and 2 are different enough to be returned together.
+    const chain = ['red green blue pink', 'red green blue gold', 'gold green blue lime'].map(jokeText => ({ jokeText, category: 'Test' }));
+    expect(selectJokes(chain, verdict([5, 10, 5]), [], 2)?.indices).toEqual([0, 2]);
+  });
+  it('rejects a rewording of a reference joke, not only an exact copy', () => {
+    const texts = jokes.map(c => ({ ...c })); texts[0].jokeText = noodle;
+    expect(selectJokes(texts, verdict(), [pasta])?.indices).toEqual([1, 2, 3]);
+  });
+  it('treats two jokes landing on the same hinge as a repeated premise', () => {
+    const hinged = jokes.map((c, i) => ({ ...c, hinge: i < 2 ? 'Impasta!' : `hinge ${i}` }));
+    expect(selectJokes(hinged, verdict([9, 9, 8, 8, 1, 1]), [])).toMatchObject({ indices: [0, 2, 3], premiseCount: 3 });
+  });
+  it('with a floor, a low-scored joke never fills the batch; a style deduction alone does not drop a joke', () => {
+    expect(selectJokes(jokes, verdict([9, 4, 5, 2, 1, 1]), [], 3, 4)?.indices).toEqual([0, 2]);
+    expect(selectJokes(jokes, verdict([4, 4, 3, 2, 1, 1]), [], 3, 4)).toBeNull();
+    const loud = jokes.map(c => ({ ...c })); loud[0].jokeText = 'Joke zero shouts!'; // 6 − 2 for the exclamation mark
+    expect(selectJokes(loud, verdict([6, 1, 1, 1, 1, 1]), [], 3, 4)).toMatchObject({ indices: [0], scoreSum: 4 });
+  });
+  it('does not mark long jokes down when the critic says the request asked for another format', () => {
+    const texts = jokes.map(c => ({ ...c })); texts[0].jokeText = Array.from({ length: 30 }, (_, i) => `word${i}`).join(' ');
+    const assessment = verdict([9, 8, 1, 1, 1, 1]);
+    expect(selectJokes(texts, assessment, [], 1)?.indices).toEqual([1]);
+    expect(selectJokes(texts, { ...assessment, formatOverride: true }, [], 1)?.indices).toEqual([0]);
+    expect(repairFeedback(texts, { ...assessment, formatOverride: true }, [])[0]).toMatchObject({ lintIssues: [], adjustedScore: 9 });
+  });
   it('unranked candidates are ineligible', () => {
     const assessment = verdict([9, 9, 9, 9, 9, 9]);
     assessment.rankings = assessment.rankings.filter(r => r.index !== 0);
-    expect(selectJokes(jokes, assessment, [], [], 3)?.indices).toEqual([1, 2, 3]);
+    expect(selectJokes(jokes, assessment, [], 3)?.indices).toEqual([1, 2, 3]);
   });
   it('count 1 picks the single best joke', () => {
-    expect(selectJokes(jokes, verdict([5, 7, 9, 9, 2, 1]), [], [], 1)).toMatchObject({ indices: [2], jokes: [jokes[2]], objective: 9 });
+    expect(selectJokes(jokes, verdict([5, 7, 9, 9, 2, 1]), [], 1)).toMatchObject({ indices: [2], jokes: [jokes[2]], objective: 9 });
   });
   it('count 5 searches subsets of ten candidates with proportional redundancy penalties', () => {
     const ten = Array.from({ length: 10 }, (_, index) => ({ jokeText: `Ten ${index}`, category: 'Test' }));
     const premises = ['a', 'a', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-    const output = selectJokes(ten, verdict([10, 10, 10, 9, 9, 9, 8, 1, 1, 1], premises, ten.map((_, i) => `m${i}`)), [], [], 5);
+    const output = selectJokes(ten, verdict([10, 10, 10, 9, 9, 9, 8, 1, 1, 1], premises, ten.map((_, i) => `m${i}`)), [], 5);
     // 48 with three "a" premises costs 4 (=44); 47 with two costs 2 (=45) and
     // ties 45 with no repeats (10+9+9+9+8), winning on raw score sum.
     expect(output).toMatchObject({ indices: [0, 1, 3, 4, 5], scoreSum: 47, premiseCount: 4, mechanismCount: 5, objective: 45 });
@@ -75,12 +108,12 @@ describe('joke-selection penalized subset search', () => {
     const texts = jokes.map(c => ({ ...c }));
     texts[0].jokeText = 'Joke zero shouts at the end!'; // exclamation: −2
     texts[1].jokeText = 'The library already has this exact joke about cheese';
-    const output = selectJokes(texts, verdict([9, 9, 8, 1, 1, 1]), [], ['The library already has this exact joke about cheese.'], 1);
+    const output = selectJokes(texts, verdict([9, 9, 8, 1, 1, 1]), ['The library already has this exact joke about cheese.'], 1);
     expect(output).toMatchObject({ indices: [2], scoreSum: 8 });
   });
   it('count larger than eligible returns every eligible joke', () => {
     const assessment = verdict(); assessment.rankings.slice(3).forEach(r => { r.fitsRequest = false; });
-    expect(selectJokes(jokes, assessment, [], [], 5)?.indices).toEqual([0, 1, 2]);
+    expect(selectJokes(jokes, assessment, [], 5)?.indices).toEqual([0, 1, 2]);
   });
   it.each([
     ['objective', { objective: 21, scoreSum: 1, premiseCount: 1, mechanismCount: 1, indices: [3, 4, 5] }],
@@ -129,6 +162,9 @@ describe('tolerant critic parsing', () => {
     const assessment = verdict(); Object.assign(assessment.rankings[0], { reason: 'x'.repeat(500), premiseKey: 'y'.repeat(80), mechanismKey: '  m  ' });
     expect(parseCriticRankings(assessment, 6)?.rankings[0].mechanismKey).toBe('m');
   });
+  it.each([[true, true], [false, false], [undefined, false], ['true', false]])('reads formatOverride %j as %s', (formatOverride, expected) => {
+    expect(parseCriticRankings({ ...verdict(), formatOverride }, 6)?.formatOverride).toBe(expected);
+  });
   it.each([null, 'bad', {}, { rankings: 'bad' }, { rankings: [] }, { rankings: [row(9), row(0, { score: 0 })] }])('zero valid rankings is a critic failure: %j', (output) => {
     expect(parseCriticRankings(output, 6)).toBeNull();
   });
@@ -153,5 +189,15 @@ describe('bounded repair feedback', () => {
   it('an unranked candidate is a repair trigger', () => {
     const assessment = verdict([8, 8, 8, 8, 8, 8]); assessment.rankings.pop();
     expect(hasRepairTrigger(jokes, assessment, [])).toBe(true);
+  });
+});
+
+describe('screening before the critic', () => {
+  it('separates copies and rewordings of known jokes from fresh candidates, in order', () => {
+    const texts = jokes.map(c => ({ ...c }));
+    texts[1].jokeText = 'What do you call a fake noodle? An impasta.'; texts[3].jokeText = 'saved JOKE!';
+    const { fresh, copies } = screenCandidates(texts, ['Saved joke', 'What do you call a fake pasta? An impasta.']);
+    expect(fresh).toEqual([texts[0], texts[2], texts[4], texts[5]]);
+    expect(copies).toEqual([texts[1], texts[3]]);
   });
 });

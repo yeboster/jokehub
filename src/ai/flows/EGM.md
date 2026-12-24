@@ -4,8 +4,9 @@
 
 These are the Genkit flows and helpers behind joke generation and joke
 explanation. Generation produces `2 × count` candidates and scores them with a
-critic call. It then selects up to `count` eligible, unique jokes and can
-optionally run one repair round. Every generation model call goes through the
+critic call. Copies and rewordings of known jokes are dropped before the
+critic is paid. It then selects up to `count` eligible, unique jokes and runs at most one more round: a
+top-up when the batch is short, or an optional repair when it is full. Every generation model call goes through the
 model runner, which provides a fallback chain, a time budget, a call cap, and
 cool-down feedback. Explanation streams text from one fixed model. The API
 routes `src/app/api/generate-joke/route.ts` and
@@ -29,7 +30,7 @@ routes `src/app/api/generate-joke/route.ts` and
 
 ### `model-runner.ts`
 
-- `createModelRunner(options: ModelRunnerOptions)`: returns `{ run, callCount, model }`. `run<T>(step: RunnerStep<T>)` resolves to `{ value, model }`.
+- `createModelRunner(options: ModelRunnerOptions)`: returns `{ run, callCount, remainingMs, model }`. `run<T>(step: RunnerStep<T>)` resolves to `{ value, model }`.
 - `ModelRunnerOptions`: `{ selected, signal?, startedAt?, onCall?, onFallback?, onLog? }`. `RunnerStep<T>`: `{ step, request(model), parse(output) }`.
 - `ModelRunner`, `GenerationStep` (`'generate' | 'critic'`), `RunnerLogFields`.
 - Constants: `GENERATION_BUDGET_MS = 90_000`, `STEP_TIMEOUT_MS = { generate: 35_000, critic: 25_000 }`, `MIN_FALLBACK_REMAINING_MS = 10_000`, and `FALLBACK_STATUSES` (`UNAVAILABLE`, `RESOURCE_EXHAUSTED`, `INTERNAL`, `DEADLINE_EXCEEDED`, `UNKNOWN`, `NOT_FOUND`, `INVALID_ARGUMENT`).
@@ -40,14 +41,21 @@ routes `src/app/api/generate-joke/route.ts` and
 
 - `CriticRankingSchema` is the strict per-row schema. `CriticModelOutputSchema` is the loose shape requested from the model. Related types: `CriticRanking`, `CriticOutput`, `Candidate` (`JokeVariation & { hinge?, mechanism? }`), and `JokeSelection`.
 - `parseCriticRankings(output, candidateCount): CriticOutput | null`.
-- `selectJokes(candidates, verdict, referenceTexts, libraryTexts = [], count = 3): JokeSelection | null`.
+- `screenCandidates(candidates, known): { fresh, copies }` splits off copies and rewordings of known jokes.
+- `selectJokes(candidates, verdict, known, count = 3, floor = 0): JokeSelection | null`. `known` holds reference and library texts or fingerprints.
 - `compareSelections(left, right): number`.
 - `repairFeedback(candidates, verdict, referenceTexts)` and `hasRepairTrigger(candidates, verdict, referenceTexts): boolean`.
-- `LINT_PENALTY = 2`. Re-exports `JokeVariationSchema` and `JokeVariation` from `@/lib/jokeGenerationContract`.
+- `LINT_PENALTY = 2` and `WEAK_SCORE = 4`. Re-exports `JokeVariationSchema` and `JokeVariation` from `@/lib/jokeGenerationContract`.
+
+### `library-context.ts`
+
+- `prepareLibrary(texts): LibraryJoke[]` (`{ text, fingerprint }`).
+- `libraryForPrompt(library, mode = 'original', topic?): string[]`: saved jokes listed to the generator.
+- `closestLibraryJokes(candidates, library): string[]`: saved jokes shown to the critic.
 
 ### `joke-lint.ts`
 
-- `lintJoke(text, hinge?): JokeLintIssue[]`. Issues are `'too-long' | 'exclamation' | 'marked-pun' | 'trailing-explanation'`.
+- `lintJoke(text, hinge?, { freeFormat = false }?): JokeLintIssue[]`. Issues are `'too-long' | 'exclamation' | 'marked-pun' | 'trailing-explanation'`.
 - `MAX_JOKE_WORDS = 20`.
 
 ### `generation-errors.ts`
@@ -63,13 +71,19 @@ routes `src/app/api/generate-joke/route.ts` and
 - Strict mode applies when `count` is absent. Only a selection of exactly `JOKE_GENERATION_LIMITS.defaultCount` jokes is usable; otherwise the flow throws `SCARCITY_ERROR`. With `count` set, partial batches are allowed, and the flow throws `NONE_ELIGIBLE_ERROR` when nothing is eligible.
 - Default sampling temperature is `1.1`. The critic uses temperature `0.2`. The selected model is `resolveModelId(input.model) ?? DEFAULT_GENERATE_MODEL`.
 - Disliked taste items are removed from `avoidJokes` before prompting, so each appears only once, in the taste section.
-- The reference set passed to `selectJokes`, `hasRepairTrigger` and `repairFeedback` is `prefilledJokes`, `exemplarJokes`, `recentGeneratedJokes`, the original `avoidJokes` (before disliked items are removed), and every taste text (samples, liked, disliked).
+- The reference set is `prefilledJokes`, `exemplarJokes`, `recentGeneratedJokes`, the original `avoidJokes` (before disliked items are removed), and every taste text (samples, liked, disliked). `known` is the reference set plus the whole library; `hasRepairTrigger` and `repairFeedback` receive the reference set only.
 - With `mode === 'classic'`, the critic system prompt gets `CLASSIC_CRITIC_NOTE` appended, which allows well-known jokes and sets `original` false only for repeats of reference-list jokes or tired premises.
-- `parseCandidates` keeps the first `2 × count` valid candidates with unique `normalizeJokeKey` keys. It drops a `hinge` longer than 200 characters and a `mechanism` longer than 80. Fewer than `count` candidates throws `UnusableOutputError(INVALID_CANDIDATES_ERROR)`. Non-object output throws `EMPTY_CANDIDATES_ERROR`.
+- Known jokes (`isNearDuplicateJoke` of any `known` text) are screened out before the critic call, and spare candidates take their place; the critic sees at most `2 × count` candidates. With no candidate left, the critic is not called.
+- In original mode the generator sees at most 40 saved jokes: those sharing a content word with the topic, or the newest ones without a topic. Classic mode lists the whole library. Saved jokes already in the reference set are not listed again.
+- The critic sees up to 2 saved jokes per candidate that contain its hinge or share at least 30% of its content words.
+- `parseCandidates` keeps up to twice as many valid candidates as asked for, with unique `normalizeJokeKey` keys. It drops a `hinge` longer than 200 characters and a `mechanism` longer than 80. Fewer than `count` candidates (1 in a top-up) throws `UnusableOutputError(INVALID_CANDIDATES_ERROR)`. Non-object output throws `EMPTY_CANDIDATES_ERROR`.
 - The critic fails closed. An unparseable verdict raises `UnusableOutputError(QUALITY_ERROR)`. Errors that `isRunnerError` does not recognize are rethrown as `Error(QUALITY_ERROR)`.
-- Repair runs only when `options.allowRepair === true` and `hasRepairTrigger` is true. The repaired selection replaces the baseline only if it is usable and `compareSelections(repaired, baseline) > 0`. With no usable baseline, any usable repaired selection is returned, so repair can turn a would-be `SCARCITY_ERROR` or `NONE_ELIGIBLE_ERROR` into a success. Any error during repair is swallowed, so a usable baseline survives.
+- Quality floor: with `count` set, jokes with a raw critic score of `WEAK_SCORE` (4) or less are not eligible. Strict mode has no floor.
+- Top-up: when the first round yields fewer than `count` eligible jokes and at least 30 s of the budget remain, one more generate and critic round asks for `max(3, 2 × missing)` candidates. Its prompt lists the accepted jokes and the rejected ones with reasons (`topUpSection`). Candidates that repeat a first-round joke are screened out. Selection then runs over both rounds together. Any top-up error is swallowed: accepted jokes survive, and unreviewed ones are never returned. It logs `top-up` (`model`, `accepted`, `missing`) and uses the repair stage names.
+- `model` in the result is the first round's model, unless every returned joke comes from the top-up.
+- Repair never follows a top-up. It runs only when `options.allowRepair === true` and either `hasRepairTrigger` is true or a known joke was screened out (listed in the feedback as `reference-copy`). The repaired selection replaces the baseline only if it is usable and `compareSelections(repaired, baseline) > 0`. With no usable baseline, any usable repaired selection is returned, so repair can turn a would-be `SCARCITY_ERROR` or `NONE_ELIGIBLE_ERROR` into a success. Any error during repair is swallowed, so a usable baseline survives.
 - Returned jokes are reduced to `{ jokeText, category }` (`toVariation`). `hinge` and `mechanism` are never output.
-- `onProgress` receives `{ stage, callCount, model }`. Stages: `generating`, `reviewing`, `fallback` (from the runner's `onFallback`), `selecting`, and with repair `repairing`, `reviewing-repair`, `selecting-repair` and `repair-fallback` (repair did not replace a usable baseline).
+- `onProgress` receives `{ stage, callCount, model }`. Stages: `generating`, `reviewing`, `fallback` (from the runner's `onFallback`), `selecting`, and with a top-up or repair `repairing`, `reviewing-repair`, `selecting-repair` and `repair-fallback` (the second round did not replace a usable baseline).
 - Before returning, the flow calls `onLog('selected', { model, requestedCount, returnedCount })`.
 - `onProgress` and `onLog` callback exceptions are caught and ignored.
 
@@ -98,14 +112,17 @@ routes `src/app/api/generate-joke/route.ts` and
 
 ### Selection (`joke-selection.ts`)
 
+- `CriticOutput.formatOverride` is true only when the critic returned a literal `true`: the request explicitly asks for a format or length outside the one-liner defaults. The flow forces it to false without a topic hint. It lifts the `too-long` and `trailing-explanation` checks.
 - `parseCriticRankings` drops invalid, out-of-range, and duplicate-index rows; the first valid row per index wins. It returns `null` when no row is valid.
 - `selectJokes` eligibility requires all of these:
   - `safeForGeneralAudience`, `fitsRequest`, and `original` are all true;
+  - the raw score is above `floor`;
   - the candidate passes `JokeVariationSchema`;
-  - its normalized key matches no reference text;
-  - it is not an `isNearDuplicateJoke` of any library text.
+  - it is not an `isNearDuplicateJoke` of any `known` text.
+- No returned subset holds two `isNearDuplicateJoke` texts.
 - Each score is adjusted to `score - LINT_PENALTY × lint issue count`.
-- Subset size is `min(max(1, floor(count)), unique eligible jokes)`.
+- Subset size is the largest one possible, up to `max(1, floor(count))`, without two rewordings of one joke.
+- Two jokes count as the same premise when their `premiseKey` or their `hinge` normalizes to the same key.
 - The objective is `scoreSum - 2 × repeated premises - 1 × repeated mechanism`. Jokes are ordered by adjusted score, with ties broken by candidate index.
 - `compareSelections` ranks by size first, then `objective`, `scoreSum`, `premiseCount`, and `mechanismCount`. Remaining ties go to the lower candidate indices.
 - `hasRepairTrigger` is true when any of these holds:
@@ -117,6 +134,7 @@ routes `src/app/api/generate-joke/route.ts` and
 ### Linting (`joke-lint.ts`)
 
 - `lintJoke` reports issues in a fixed order, each at most once.
+- `freeFormat` skips `too-long` and `trailing-explanation`; the delivery rules stay.
 - Rules:
   - `too-long`: more than 20 words.
   - `exclamation`: the text contains `!` or `！`.
@@ -145,4 +163,5 @@ routes `src/app/api/generate-joke/route.ts` and
   - `npm test -- src/ai/flows/model-runner.test.ts`
   - `npm test -- src/ai/flows/joke-selection.test.ts`
   - `npm test -- src/ai/flows/joke-lint.test.ts`
+  - `npm test -- src/ai/flows/library-context.test.ts`
 - Full suite: `npm test`

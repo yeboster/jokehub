@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { canonical, digest, effectiveInput } from './core';
-import { DEFAULT_MODEL, DEFAULT_TEMPERATURE, MODELS, UNKNOWN_TELEMETRY, captureSchema, outputSchema, requestsSchema, telemetrySchema, type Capture, type Input, type Output, type Requests, type Telemetry } from './types';
+import { DEFAULT_MODEL, DEFAULT_TEMPERATURE, MODELS, UNKNOWN_TELEMETRY, captureSchema, outputFits, outputSchema, requestsSchema, telemetrySchema, type Capture, type Input, type Output, type Requests, type Telemetry } from './types';
 export type VariantPlan = { revision: string; maxModelCalls: 2 | 4 };
 export type LiveOptions = {
   allowLive: boolean; maxModelCalls: number; maxCases: number; adapterPath: string;
@@ -69,7 +69,11 @@ export async function captureLive(rawRequests: Requests, rawOptions: LiveOptions
         const base = { caseId: item.caseId, inputHash: digest(inputs[i]), telemetry };
         if (exhausted || failed || !result) {
           capture.records.push({ ...base, status: 'failure', errorCode: exhausted ? 'MODEL_BUDGET_EXHAUSTED' : 'ADAPTER_FAILURE' });
-        } else capture.records.push({ ...base, status: 'success', output: outputSchema.parse(result.output) });
+        } else {
+          const output = outputSchema.parse(result.output);
+          if (!outputFits(inputs[i], output)) throw new Error('Batch size mismatch');
+          capture.records.push({ ...base, status: 'success', output });
+        }
       } catch {
         capture.records.push({ caseId: item.caseId, inputHash: digest(inputs[i]), telemetry, status: 'failure', errorCode: 'INVALID_ADAPTER_RESULT' });
       }

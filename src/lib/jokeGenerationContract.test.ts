@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { GenerationResultSchema, JOKE_GENERATION_LIMITS, JOKE_MODES, isNearDuplicateJoke, mergeUniqueJokeTexts, normalizeJokeKey } from './jokeGenerationContract';
+import { GenerationResultSchema, JOKE_GENERATION_LIMITS, JOKE_MODES, isNearDuplicateJoke, jokeFingerprint, mergeUniqueJokeTexts, normalizeJokeKey } from './jokeGenerationContract';
 
 describe('jokeGenerationContract', () => {
   it('publishes exact browser-safe shared caps', () => {
@@ -25,9 +25,13 @@ describe('jokeGenerationContract', () => {
     ['Why did the computer go to the dentist? It had a Bluetooth infection', 'Why was the computer cold? It left its Windows open', false],
     ['Candidate 0', 'Candidate 1', false],
     ['Never trust a statistician. They are always plotting something.', 'Never trust an atom. They make up everything.', false],
+    // The knock-knock frame is not material: only what follows it counts.
+    ["Knock knock. Who's there? Olive. Olive who? Olive you.", "Knock knock. Who's there? Iva. Iva who? Iva who.", false],
+    ["Knock knock. Who's there? Lettuce. Lettuce who? Lettuce in, it's cold out here.", "Knock, knock! Who's there? Lettuce. Lettuce who? Lettuce in, it's freezing cold out here!", true],
   ])('near-duplicate %j vs %j is %s', (a, b, expected) => {
     expect(isNearDuplicateJoke(a, b)).toBe(expected);
     expect(isNearDuplicateJoke(b, a)).toBe(expected);
+    expect(isNearDuplicateJoke(jokeFingerprint(a), b)).toBe(expected);
   });
   it.each([
     [' ＨＥＬＬＯ!!!\n World  ', 'hello world'],

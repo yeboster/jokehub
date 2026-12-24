@@ -74,20 +74,34 @@ export function mergeUniqueJokeTexts(
 
 const STOPWORDS = new Set(('a an the is are was were be been to of and or in on at for from with it its they theyre them their ' +
   'he hes she his her you your i im my me we our do does did dont doesnt didnt why what how who when where because ' +
-  'that this so just never ever not no can cant will would').split(' '));
+  'that this so just never ever not no can cant will would ' +
+  // Knock-knock frame: otherwise two short knock-knock jokes always look alike.
+  'knock whos there').split(' '));
 const NEAR_DUPLICATE_MIN_WORDS = 3;
 const NEAR_DUPLICATE_SIMILARITY = 0.6;
 
+/** Normalized key and content words, so one text can be compared with many cheaply. */
+export type JokeFingerprint = { key: string; words: ReadonlySet<string> };
+
+export function jokeFingerprint(text: string): JokeFingerprint {
+  const key = normalizeJokeKey(text);
+  return { key, words: new Set(key.split(' ').filter(word => word && !STOPWORDS.has(word))) };
+}
+
+/** Shared content words over all content words, 0 to 1. */
+export function jokeSimilarity(a: JokeFingerprint, b: JokeFingerprint): number {
+  let shared = 0;
+  for (const word of a.words) if (b.words.has(word)) shared++;
+  const total = a.words.size + b.words.size - shared;
+  return total ? shared / total : 0;
+}
+
 /** Same joke reworded: content-word overlap, so retold classics match the user's saved copy. */
-export function isNearDuplicateJoke(a: string, b: string): boolean {
-  const aKey = normalizeJokeKey(a);
-  const bKey = normalizeJokeKey(b);
-  if (!aKey || !bKey) return false;
-  if (aKey === bKey) return true;
-  const words = (key: string) => new Set(key.split(' ').filter(word => !STOPWORDS.has(word)));
-  const aWords = words(aKey);
-  const bWords = words(bKey);
-  if (aWords.size < NEAR_DUPLICATE_MIN_WORDS || bWords.size < NEAR_DUPLICATE_MIN_WORDS) return false;
-  const shared = [...aWords].filter(word => bWords.has(word)).length;
-  return shared / (aWords.size + bWords.size - shared) >= NEAR_DUPLICATE_SIMILARITY;
+export function isNearDuplicateJoke(a: string | JokeFingerprint, b: string | JokeFingerprint): boolean {
+  const left = typeof a === 'string' ? jokeFingerprint(a) : a;
+  const right = typeof b === 'string' ? jokeFingerprint(b) : b;
+  if (!left.key || !right.key) return false;
+  if (left.key === right.key) return true;
+  if (left.words.size < NEAR_DUPLICATE_MIN_WORDS || right.words.size < NEAR_DUPLICATE_MIN_WORDS) return false;
+  return jokeSimilarity(left, right) >= NEAR_DUPLICATE_SIMILARITY;
 }

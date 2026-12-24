@@ -28,13 +28,17 @@ function wordsAfterHinge(text: string, hinge: string): number | null {
   return at === -1 ? null : wordCount(padded.slice(at + key.length + 2));
 }
 
-/** Cheap deterministic checks for habits the user rates low; issues are ordered and unique. */
-export function lintJoke(text: string, hinge?: string): JokeLintIssue[] {
+/**
+ * Cheap deterministic checks for habits the user rates low; issues are ordered
+ * and unique. `freeFormat` (the request asked for another format or length)
+ * lifts the one-liner rules and keeps the delivery rules.
+ */
+export function lintJoke(text: string, hinge?: string, { freeFormat = false } = {}): JokeLintIssue[] {
   const issues: JokeLintIssue[] = [];
-  if (wordCount(text) > MAX_JOKE_WORDS) issues.push('too-long');
+  if (!freeFormat && wordCount(text) > MAX_JOKE_WORDS) issues.push('too-long');
   if (/[!！]/u.test(text)) issues.push('exclamation');
   if (hasMarkedPun(text)) issues.push('marked-pun');
-  const after = hinge ? wordsAfterHinge(text, hinge) : null;
+  const after = hinge && !freeFormat ? wordsAfterHinge(text, hinge) : null;
   if (after !== null && after > MAX_WORDS_AFTER_HINGE) issues.push('trailing-explanation');
   return issues;
 }

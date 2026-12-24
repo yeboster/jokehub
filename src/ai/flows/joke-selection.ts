@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { JokeVariationSchema, isNearDuplicateJoke, normalizeJokeKey, type JokeVariation } from '@/lib/jokeGenerationContract';
+import { JokeVariationSchema, isNearDuplicateJoke, jokeFingerprint, normalizeJokeKey, type JokeFingerprint, type JokeVariation } from '@/lib/jokeGenerationContract';
 import { lintJoke } from './joke-lint';
 
 export { JokeVariationSchema, type JokeVariation };
@@ -8,8 +8,9 @@ export type Candidate = JokeVariation & { hinge?: string; mechanism?: string };
 
 /** Points subtracted from the critic score per automatic check failure. */
 export const LINT_PENALTY = 2;
-const adjustedScore = (ranking: CriticRanking, candidate: Candidate) =>
-  ranking.score - LINT_PENALTY * lintJoke(candidate.jokeText, candidate.hinge).length;
+/** Critic scores up to this mean "does not land" (see the critic calibration). */
+export const WEAK_SCORE = 4;
+const lintFor = ({ jokeText, hinge }: Candidate, verdict: CriticOutput) => lintJoke(jokeText, hinge, { freeFormat: verdict.formatOverride });
 
 const descriptor = z.string().trim().min(1).max(80).refine(text => !!normalizeJokeKey(text));
 /** One valid critic row. The index range is checked against the candidate count separately. */
@@ -38,10 +39,15 @@ export const CriticModelOutputSchema = z.object({
     premiseKey: z.string(),
     mechanismKey: z.string(),
   })),
+  formatOverride: z.boolean().optional(),
 });
 export type CriticRanking = z.infer<typeof CriticRankingSchema>;
-/** Valid rankings with unique in-range indices; candidates without a row are unranked. */
-export type CriticOutput = { rankings: CriticRanking[] };
+/**
+ * Valid rankings with unique in-range indices; candidates without a row are
+ * unranked. `formatOverride`: the request explicitly asked for a format or
+ * length outside the one-liner defaults. The critic reads that in any language.
+ */
+export type CriticOutput = { rankings: CriticRanking[]; formatOverride?: boolean };
 
 /**
  * Tolerant critic parsing: invalid, out-of-range and duplicate rows are
@@ -56,7 +62,22 @@ export function parseCriticRankings(output: unknown, candidateCount: number): Cr
     if (!parsed.success || parsed.data.index >= candidateCount || byIndex.has(parsed.data.index)) continue;
     byIndex.set(parsed.data.index, parsed.data);
   }
-  return byIndex.size ? { rankings: [...byIndex.values()] } : null;
+  return byIndex.size ? { rankings: [...byIndex.values()], formatOverride: (output as { formatOverride?: unknown }).formatOverride === true } : null;
+}
+
+/**
+ * Split candidates into fresh ones and copies or rewordings of a known
+ * (reference or saved) joke, so the critic is only paid to score fresh ones.
+ */
+export function screenCandidates<T extends Candidate>(candidates: readonly T[], known: readonly (string | JokeFingerprint)[]): { fresh: T[]; copies: T[] } {
+  const prints = known.map(item => (typeof item === 'string' ? jokeFingerprint(item) : item));
+  const fresh: T[] = [];
+  const copies: T[] = [];
+  for (const candidate of candidates) {
+    const own = jokeFingerprint(candidate.jokeText);
+    (prints.some(print => isNearDuplicateJoke(own, print)) ? copies : fresh).push(candidate);
+  }
+  return { fresh, copies };
 }
 
 export type JokeSelection = {
@@ -90,46 +111,60 @@ function* combinations<T>(items: readonly T[], size: number, start = 0, prefix: 
   }
 }
 
+/** Distinct premises in a subset; two jokes landing on the same hinge are the same premise. */
+function countPremises(subset: readonly CriticRanking[], candidates: readonly Candidate[]): number {
+  const seen = new Set<string>();
+  let distinct = 0;
+  for (const ranking of subset) {
+    const hinge = normalizeJokeKey(candidates[ranking.index].hinge ?? '');
+    const keys = [`premise:${normalizeJokeKey(ranking.premiseKey)}`, ...(hinge ? [`hinge:${hinge}`] : [])];
+    if (!keys.some(key => seen.has(key))) distinct++;
+    keys.forEach(key => seen.add(key));
+  }
+  return distinct;
+}
+
 /**
- * Best eligible subset of size min(count, eligible unique jokes). Objective:
- * lint-adjusted score sum minus 2 per repeated premise and 1 per repeated
- * mechanism within the subset. Null only when no candidate is eligible.
+ * Best eligible subset of up to `count` jokes, none a rewording of another.
+ * A fuller subset wins first. Objective: lint-adjusted score sum minus 2 per
+ * repeated premise and 1 per repeated mechanism within the subset. Null only
+ * when no candidate is eligible. Jokes the critic scored at or below `floor`
+ * are not eligible; the raw score counts, so a style deduction only reorders.
  */
 export function selectJokes<T extends Candidate>(
   candidates: readonly T[],
   verdict: CriticOutput,
-  referenceTexts: readonly string[],
-  libraryTexts: readonly string[] = [],
+  known: readonly (string | JokeFingerprint)[],
   count = 3,
+  floor = 0,
 ): JokeSelection | null {
-  const referenceKeys = new Set(referenceTexts.map(normalizeJokeKey));
+  const { fresh } = screenCandidates(candidates.filter(c => JokeVariationSchema.safeParse(c).success), known);
+  const freshCandidates = new Set(fresh);
   const eligible = verdict.rankings
-    .filter(r => {
-      const candidate = candidates[r.index];
-      return r.safeForGeneralAudience && r.fitsRequest && r.original
-        && JokeVariationSchema.safeParse(candidate).success
-        && !referenceKeys.has(normalizeJokeKey(candidate.jokeText))
-        && !libraryTexts.some(text => isNearDuplicateJoke(candidate.jokeText, text));
-    })
+    .filter(r => r.safeForGeneralAudience && r.fitsRequest && r.original && r.score > floor && freshCandidates.has(candidates[r.index]))
     .sort((a, b) => a.index - b.index);
-  const score = new Map(eligible.map(r => [r.index, adjustedScore(r, candidates[r.index])]));
-  const size = Math.min(Math.max(1, Math.floor(count)), new Set(eligible.map(r => normalizeJokeKey(candidates[r.index].jokeText))).size);
-  if (size === 0) return null;
-  let best: JokeSelection | null = null;
-  for (const subset of combinations(eligible, size)) {
-    if (new Set(subset.map(r => normalizeJokeKey(candidates[r.index].jokeText))).size !== size) continue;
-    const scoreSum = subset.reduce((sum, r) => sum + score.get(r.index)!, 0);
-    const premiseCount = new Set(subset.map(r => normalizeJokeKey(r.premiseKey))).size;
-    const mechanismCount = new Set(subset.map(r => normalizeJokeKey(r.mechanismKey))).size;
-    const selection: JokeSelection = {
-      objective: scoreSum - 2 * (size - premiseCount) - (size - mechanismCount),
-      scoreSum, premiseCount, mechanismCount,
-      indices: subset.map(r => r.index),
-      jokes: [...subset].sort((x, y) => score.get(y.index)! - score.get(x.index)! || x.index - y.index).map(r => candidates[r.index]),
-    };
-    if (!best || compareSelections(selection, best) > 0) best = selection;
+  const score = new Map(eligible.map(r => [r.index, r.score - LINT_PENALTY * lintFor(candidates[r.index], verdict).length]));
+  const prints = new Map(eligible.map(r => [r.index, jokeFingerprint(candidates[r.index].jokeText)]));
+  const clash = (subset: readonly CriticRanking[]) => subset.some((a, i) =>
+    subset.slice(i + 1).some(b => isNearDuplicateJoke(prints.get(a.index)!, prints.get(b.index)!)));
+  for (let size = Math.min(Math.max(1, Math.floor(count)), eligible.length); size > 0; size--) {
+    let best: JokeSelection | null = null;
+    for (const subset of combinations(eligible, size)) {
+      if (clash(subset)) continue;
+      const scoreSum = subset.reduce((sum, r) => sum + score.get(r.index)!, 0);
+      const premiseCount = countPremises(subset, candidates);
+      const mechanismCount = new Set(subset.map(r => normalizeJokeKey(r.mechanismKey))).size;
+      const selection: JokeSelection = {
+        objective: scoreSum - 2 * (size - premiseCount) - (size - mechanismCount),
+        scoreSum, premiseCount, mechanismCount,
+        indices: subset.map(r => r.index),
+        jokes: [...subset].sort((x, y) => score.get(y.index)! - score.get(x.index)! || x.index - y.index).map(r => candidates[r.index]),
+      };
+      if (!best || compareSelections(selection, best) > 0) best = selection;
+    }
+    if (best) return best;
   }
-  return best;
+  return null;
 }
 
 /** Bounded feedback for ranked candidates; categories/context are not redundantly copied. */
@@ -141,12 +176,12 @@ export function repairFeedback(candidates: readonly Candidate[], verdict: Critic
     const referenceCopy = referenceKeys.has(keys[r.index]);
     const duplicateFailure = referenceCopy && duplicateCandidate ? 'candidate-and-reference'
       : referenceCopy ? 'reference-copy' : duplicateCandidate ? 'candidate-duplicate' : 'none';
-    const lintIssues = lintJoke(candidates[r.index].jokeText, candidates[r.index].hinge);
+    const lintIssues = lintFor(candidates[r.index], verdict);
     return { ...r, jokeText: candidates[r.index].jokeText, duplicateFailure, lintIssues, adjustedScore: r.score - LINT_PENALTY * lintIssues.length };
   });
 }
 
 export function hasRepairTrigger(candidates: readonly Candidate[], verdict: CriticOutput, referenceTexts: readonly string[]): boolean {
   return verdict.rankings.length < candidates.length || repairFeedback(candidates, verdict, referenceTexts).some(r =>
-    !r.safeForGeneralAudience || !r.fitsRequest || !r.original || r.adjustedScore <= 4 || r.duplicateFailure !== 'none');
+    !r.safeForGeneralAudience || !r.fitsRequest || !r.original || r.adjustedScore <= WEAK_SCORE || r.duplicateFailure !== 'none');
 }

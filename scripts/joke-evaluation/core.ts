@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ALGORITHM_VERSION, DEFAULT_MODEL, DEFAULT_TEMPERATURE, RUBRICS, blindSchema, captureSchema, keySchema, ratingsSchema, requestsSchema, type Blind, type Capture, type Input, type PrivateKey, type Requests } from './types';
+import { ALGORITHM_VERSION, DEFAULT_MODEL, DEFAULT_TEMPERATURE, RUBRICS, blindSchema, captureSchema, keySchema, outputFits, ratingsSchema, requestsSchema, type Blind, type Capture, type Input, type PrivateKey, type Requests } from './types';
 
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -23,6 +23,7 @@ export function validateCapture(requests: Requests, raw: unknown): Capture {
     const input = effectiveInput(item.input, c.model, c.temperature);
     requireCondition(input.model === c.model && input.temperature === c.temperature, 'Effective settings mismatch');
     requireCondition(r.inputHash === digest(input), 'Input hash mismatch');
+    requireCondition(r.status !== 'success' || outputFits(input, r.output), 'Batch size mismatch');
   }
   return c;
 }
