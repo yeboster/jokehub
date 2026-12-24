@@ -63,6 +63,11 @@ models in the joke studio (`/add-joke`). The hand-written
   content without changing `userId` or `dateAdded`, and any signed-in user may
   change only `averageRating`, `ratingCount` and `ratingSum`, within the bounds
   of `isBoundedRatingUpdate`.
+- An owner's edit must keep the types of the joke fields it changes
+  (`hasValidJokeEdits`); unchanged fields are not checked, so legacy jokes stay
+  editable.
+- A `jokeRatings` document can only be created with the id
+  `{jokeId}_{userId}` of its author.
 - A `jokeRatings` document can be deleted by the rating's owner or by the owner
   of the rated joke (checked with a `get()` of `jokes/{jokeId}`).
 - `generatedJokeFeedback` and `users/{uid}/jokeSamples` have no rule matches and

@@ -64,6 +64,27 @@ service cloud.firestore {
         newAvg * newCount <= newSum + avgTolerance;
     }
 
+    // The feed renders every joke to every visitor, so an owner edit must keep
+    // the field types the app reads: one joke whose `text` is a map breaks the
+    // page for everybody. Only fields the write actually changes are checked,
+    // so legacy jokes with missing or odd fields stay editable. The aggregate
+    // VALUES on one's own jokes remain unbounded (see above); only their type
+    // is checked here.
+    function hasValidJokeEdits(req, res) {
+      let after = req.resource.data;
+      let changed = after.diff(res.data).affectedKeys();
+      return (!('text' in changed) || (after.text is string && after.text.size() > 0)) &&
+        (!('category' in changed) || (after.category is string && after.category.size() > 0)) &&
+        (!('source' in changed) || after.source is string) &&
+        (!('explanation' in changed) || after.explanation is string) &&
+        (!('keywords' in changed) || after.keywords is list) &&
+        (!('used' in changed) || after.used is bool) &&
+        (!('funnyRate' in changed) || (after.funnyRate is number && after.funnyRate >= 0 && after.funnyRate <= 5)) &&
+        (!('averageRating' in changed) || after.averageRating is number) &&
+        (!('ratingCount' in changed) || after.ratingCount is number) &&
+        (!('ratingSum' in changed) || after.ratingSum is number);
+    }
+
     function canUpdateJoke(req, res) {
       return req.auth != null && (
         // Condition 1: The owner is updating the joke's content.
@@ -71,7 +92,8 @@ service cloud.firestore {
           res.data.userId == req.auth.uid &&
           // The owner cannot change the userId or the dateAdded.
           req.resource.data.userId == res.data.userId &&
-          req.resource.data.dateAdded == res.data.dateAdded
+          req.resource.data.dateAdded == res.data.dateAdded &&
+          hasValidJokeEdits(req, res)
         ) ||
         // Condition 2: Any authenticated user triggers a bounded update to the
         // rating aggregate fields ONLY.
@@ -135,8 +157,11 @@ service cloud.firestore {
 
     // Joke Ratings collection rules.
     // Doc ids are deterministic: `{jokeId}_{userId}` (see
-    // ratingService.submitUserRating), which is what lets create/update be
-    // scoped purely by request.auth.uid against the doc's own userId field.
+    // ratingService.submitUserRating). Create enforces that id: otherwise a
+    // user could add several ratings to one joke, or take the id of another
+    // user's future rating and so block them from rating it. Update and delete
+    // only check the doc's own userId, because migration 001 wrote ratings with
+    // auto-generated ids.
     match /jokeRatings/{ratingId} {
       // ANYONE can read ratings.
       allow read: if true;
@@ -146,6 +171,7 @@ service cloud.firestore {
       allow create: if request.auth != null
                       && request.resource.data.userId == request.auth.uid
                       && request.resource.data.jokeId is string && request.resource.data.jokeId.size() > 0
+                      && ratingId == request.resource.data.jokeId + '_' + request.auth.uid
                       && request.resource.data.stars is number
                       && request.resource.data.stars >= 1 && request.resource.data.stars <= 5
                       && (request.resource.data.comment == null || (request.resource.data.comment is string && request.resource.data.comment.size() <= 1000))
