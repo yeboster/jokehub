@@ -25,7 +25,7 @@ routes `src/app/api/generate-joke/route.ts` and
 
 ### `explain-joke-flow.ts`
 
-- `explainJoke(input: ExplainJokeInput): Promise<ReadableStream<Uint8Array>>`: streams a UTF-8 explanation from `ai.generateStream` using `EXPLAIN_MODEL`.
+- `explainJoke(input: ExplainJokeInput): Promise<ReadableStream<Uint8Array>>`: streams a UTF-8 explanation from `ai.generateStream` using `EXPLAIN_MODEL`. Cancelling the returned stream aborts the model call.
 - `ExplainJokeInput`: `{ jokeText: string }`.
 
 ### `model-runner.ts`

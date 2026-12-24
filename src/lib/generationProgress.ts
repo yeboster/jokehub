@@ -4,10 +4,11 @@ export const GENERATION_STAGE_LABELS = {
   generating: 'Writing candidates',
   reviewing: 'Reviewing quality',
   selecting: 'Selecting the best jokes',
-  repairing: 'Improving weak candidates',
-  'reviewing-repair': 'Reviewing improved candidates',
-  'selecting-repair': 'Comparing improved jokes',
-  'repair-fallback': 'Keeping the reviewed original batch',
+  // A second round either fills a short batch or replaces weak jokes.
+  repairing: 'Writing more candidates',
+  'reviewing-repair': 'Reviewing the new candidates',
+  'selecting-repair': 'Comparing both rounds',
+  'repair-fallback': 'Keeping the first round',
   fallback: 'Switching to a backup model',
 } as const;
 /** Upper bound on application model calls per request, fallbacks included. */

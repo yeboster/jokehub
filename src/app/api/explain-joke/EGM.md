@@ -29,7 +29,7 @@ Route handler for `POST /api/explain-joke`. It streams an AI explanation of a st
 - Callers whose `authResult.via` is not `'api-token'` are rate-limited with `rateLimit(rateLimitKeyFor(request, 'explain-joke', userId), RATE_LIMIT)`. API-token callers are exempt.
 - The route checks that the joke exists before it generates or writes anything.
 - The explanation is saved by `saveExplanation`, a transaction that updates the joke only if it still exists and its `text` is still the explained text. A joke deleted mid-stream is not recreated, and an edited joke does not get an explanation of its old text. It is saved only when the trimmed full explanation is non-empty.
-- When the reader disconnects, the flow stream is cancelled and nothing is saved. The provider call itself may still finish: `explainJoke` takes no abort signal.
+- When the reader disconnects, the flow stream is cancelled and nothing is saved. Cancelling that stream also aborts the model call (`explain-joke-flow.ts`).
 - An explanation that is not complete after `EXPLANATION_TIMEOUT_MS` (50 s) ends as a failed stream; the flow stream is cancelled and nothing is saved.
 - A failed save is logged with `console.warn` and does not fail the stream.
 - When the flow fails after the `200` stream has started, the error is logged, the stream is ended with `controller.error(error)` instead of a JSON error body, and no explanation is saved. The `500` row covers only errors thrown before the response is returned.
