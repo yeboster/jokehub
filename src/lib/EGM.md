@@ -60,7 +60,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - Types: `TasteExample` and `TasteProfile`.
   - Functions: `emptyTasteProfile()` and `isEmptyTasteProfile(profile)`.
 - `studioBatches.ts`:
-  - Constant: `STUDIO_BATCH_LIMIT` (`5`).
+  - Constant: `STUDIO_BATCH_LIMIT` (`5`). `savesInFlight` is a module-level `Set` of the card ids whose save is still running in this tab.
   - Types: `StudioJoke`, `StudioJokeStatus`, `StudioBatch`, and `StorageLike`.
   - Storage functions: `studioBatchesKey(uid)`, `sessionStorageOrNull()`, `readStoredBatches`, `writeStoredBatches`, and `clearAllStoredBatches`.
   - Other functions: `prependBatch`, `recentGeneratedHistory`, and `studioId(prefix)`.
@@ -173,7 +173,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - In `FeedbackUpsertSchema`, the vote `'none'` becomes `null`.
 - **Stored studio batches:**
   - `readStoredBatches` returns `[]` on a missing value, a parse failure, a validation failure, or any thrown error.
-  - It keeps the first `STUDIO_BATCH_LIMIT` batches and resets status `'saving'` to `'idle'`.
+  - It keeps the first `STUDIO_BATCH_LIMIT` batches and resets status `'saving'` to `'idle'`, except for cards in `savesInFlight`.
   - `prependBatch` also caps the list at 5.
   - `recentGeneratedHistory` is capped at `recentGeneratedJokes`.
   - Storage write and clear errors are swallowed.

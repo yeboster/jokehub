@@ -573,3 +573,58 @@ describe('review fixes', () => {
     expect(mocks.taste.setFeedback).toHaveBeenLastCalledWith(mocks.auth.user, { jokeText: 'batch 1 joke 0', category: 'Work', vote: 'up', reason: null, saved: true, mode: 'original', model: MODEL });
   });
 });
+
+describe('leaving the studio while a save is in flight', () => {
+  const leave = async () => { await settle(() => root.unmount()); root = createRoot(container); };
+  it('shows the card as saved on return, so it cannot be saved twice', async () => {
+    const pending = deferred<string>(); mocks.add.mockReturnValueOnce(pending.promise);
+    await render(); await generate();
+    await settle(() => button('Save', card('batch 1 joke 0')).click());
+    await leave();
+    const toasts = mocks.toast.mock.calls.length;
+    await settle(() => pending.resolve('joke-1'));
+    expect(mocks.toast).toHaveBeenCalledTimes(toasts);
+    expect(mocks.taste.setFeedback).toHaveBeenCalledWith(mocks.auth.user, expect.objectContaining({ jokeText: 'batch 1 joke 0', saved: true }));
+    await render();
+    expect(card('batch 1 joke 0').querySelector('a')?.getAttribute('href')).toBe('/joke/joke-1');
+    expect(button('Save', card('batch 1 joke 1')).disabled).toBe(false);
+  });
+  it('keeps the card saving when the user returns first, then settles it', async () => {
+    const pending = deferred<string>(); mocks.add.mockReturnValueOnce(pending.promise);
+    await render(); await generate();
+    await settle(() => button('Save', card('batch 1 joke 0')).click());
+    await leave(); await render();
+    expect(button('Saving', card('batch 1 joke 0')).disabled).toBe(true);
+    await settle(() => pending.resolve('joke-1'));
+    expect(card('batch 1 joke 0').querySelector('a')?.getAttribute('href')).toBe('/joke/joke-1');
+    expect(mocks.add).toHaveBeenCalledTimes(1);
+  });
+  it('offers Save again when the write failed after leaving', async () => {
+    const pending = deferred<string>(); mocks.add.mockReturnValueOnce(pending.promise);
+    await render(); await generate();
+    await settle(() => button('Save', card('batch 1 joke 0')).click());
+    await leave(); await render();
+    await settle(() => pending.reject(new Error('offline')));
+    expect(button('Save', card('batch 1 joke 0')).disabled).toBe(false);
+  });
+  it('settles an edited card saved from the form too', async () => {
+    const pending = deferred<string>(); mocks.add.mockReturnValueOnce(pending.promise);
+    await render(); await generate();
+    await settle(() => button('Edit', card('batch 1 joke 1')).click());
+    await settle(() => button('Mock form save').click());
+    await leave();
+    await settle(() => pending.resolve('edited-1'));
+    await render();
+    expect(card('batch 1 joke 1').querySelector('a')?.getAttribute('href')).toBe('/joke/edited-1');
+  });
+  it('does not bring batches back after a sign-out', async () => {
+    const pending = deferred<string>(); mocks.add.mockReturnValueOnce(pending.promise);
+    await render(); await generate();
+    await settle(() => button('Save', card('batch 1 joke 0')).click());
+    mocks.auth.user = null; await render();
+    await settle(() => pending.resolve('joke-1'));
+    expect(Object.keys(sessionStorage)).toEqual([]);
+    mocks.auth.user = user('a'); await render();
+    expect(container.querySelector('li[data-studio-joke]')).toBeNull();
+  });
+});

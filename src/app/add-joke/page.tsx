@@ -28,7 +28,7 @@ import { useRememberedModel } from '@/hooks/useRememberedModel';
 import { useStudioBatches } from '@/hooks/useStudioBatches';
 import { normalizeJokeKey, type JokeMode } from '@/lib/jokeGenerationContract';
 import { GENERATION_STAGE_LABELS } from '@/lib/generationProgress';
-import { clearAllStoredBatches, recentGeneratedHistory, sessionStorageOrNull, studioId, type StudioBatch, type StudioJoke } from '@/lib/studioBatches';
+import { clearAllStoredBatches, recentGeneratedHistory, savesInFlight, sessionStorageOrNull, studioId, type StudioBatch, type StudioJoke } from '@/lib/studioBatches';
 import type { FeedbackUpsertInput, FeedbackVote } from '@/lib/tasteProfile';
 
 const AI_SOURCE = 'AI Assistant';
@@ -151,7 +151,6 @@ function JokeStudio({ user }: { user: User }) {
   const editLink = useRef<EditLink | null>(null);
   // Edit links waiting for the form to accept their prefill.
   const pendingLinks = useRef(new Map<string, EditLink>());
-  const saving = useRef(new Set<string>());
   const feedbackOps = useRef(new Map<string, number>());
   // Per card: the state the server should end with, and a write queue so
   // writes land in order. Each write sends the whole state.
@@ -214,25 +213,25 @@ function JokeStudio({ user }: { user: User }) {
 
   const handleSave = async (target: StudioJoke) => {
     const found = findJoke(target.id);
-    if (!found || found.joke.status !== 'idle' || saving.current.has(target.id)) return;
+    if (!found || found.joke.status !== 'idle' || savesInFlight.has(target.id)) return;
     const { batch, joke } = found;
-    saving.current.add(joke.id);
+    savesInFlight.add(joke.id);
     updateJoke(joke.id, entry => ({ ...entry, status: 'saving' }));
     // A direct save ends any edit of the same card; the form keeps its text.
     if (editLink.current?.jokeId === joke.id) { editLink.current = null; setEditing(null); }
     try {
       const id = await addJoke({ text: joke.jokeText, category: joke.category, source: AI_SOURCE });
       if (!id) throw new Error('The joke was not saved.');
-      if (!mounted.current) return;
+      // Also after leaving the studio: a card that forgets its save invites a duplicate.
       updateJoke(joke.id, entry => ({ ...entry, status: 'saved', savedJokeId: id, savedText: joke.jokeText }));
-      announceSaved(id);
+      if (mounted.current) announceSaved(id);
       markSavedFeedback(joke, batch);
     } catch (error) {
       // The context has already announced the failure.
       console.error('Error saving generated joke:', error);
-      if (mounted.current) updateJoke(joke.id, entry => ({ ...entry, status: 'idle' }));
+      updateJoke(joke.id, entry => ({ ...entry, status: 'idle' }));
     } finally {
-      saving.current.delete(joke.id);
+      savesInFlight.delete(joke.id);
     }
   };
 
@@ -297,17 +296,16 @@ function JokeStudio({ user }: { user: User }) {
     const link = editLink.current;
     setFormSaving(true);
     // The linked card cannot also be saved from its own button meanwhile.
-    if (link) { saving.current.add(link.jokeId); updateJoke(link.jokeId, entry => ({ ...entry, status: 'saving' })); }
+    if (link) { savesInFlight.add(link.jokeId); updateJoke(link.jokeId, entry => ({ ...entry, status: 'saving' })); }
     try {
       // Deliberately no catch: `AddJokeForm` resets only when this resolves,
       // so a failed write must reject and keep the user's text. The context
       // announces the failure.
       const id = await addJoke(data);
       if (!id) throw new Error('The joke was not saved.');
-      if (!mounted.current) return;
-      announceSaved(id);
+      if (mounted.current) announceSaved(id);
       if (!link) return;
-      if (editLink.current === link) { editLink.current = null; setEditing(null); }
+      if (editLink.current === link) { editLink.current = null; if (mounted.current) setEditing(null); }
       updateJoke(link.jokeId, entry => ({ ...entry, status: 'saved', savedJokeId: id, savedText: data.text }));
       const found = findJoke(link.jokeId);
       if (found && normalizeJokeKey(data.text) === normalizeJokeKey(found.joke.jokeText)) {
@@ -318,10 +316,10 @@ function JokeStudio({ user }: { user: User }) {
         void recordSave({ jokeText: data.text, category: data.category, saved: true, ...batchContext(link.batch) });
       }
     } catch (error) {
-      if (link && mounted.current) updateJoke(link.jokeId, entry => entry.status === 'saving' ? { ...entry, status: 'idle' } : entry);
+      if (link) updateJoke(link.jokeId, entry => entry.status === 'saving' ? { ...entry, status: 'idle' } : entry);
       throw error;
     } finally {
-      if (link) saving.current.delete(link.jokeId);
+      if (link) savesInFlight.delete(link.jokeId);
       if (mounted.current) setFormSaving(false);
     }
   };

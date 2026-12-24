@@ -18,7 +18,8 @@ The `/add-joke` route, called the "joke studio" in the UI. It has a manual add-j
 ## Invariants
 - The session component is keyed by uid, so a user change remounts the studio and its local state.
 - When a previously signed-in user signs out, `clearAllStoredBatches(sessionStorageOrNull())` drops the batches kept in this tab.
-- A card can be saved only while its status is `'idle'` and no save is in flight for it (the `saving` ref set).
+- A card can be saved only while its status is `'idle'` and no save is in flight for it (the module-level `savesInFlight` set in `studioBatches.ts`).
+- A save that finishes after the user left the studio still marks its card (saved or idle again) and records its feedback; only the toast is skipped.
 - Feedback writes for each card are serialized through `feedbackQueue`. Each write sends the card's full desired state from `desiredFeedback`.
 - Optimistic vote and reason changes are rolled back on failure only when no later change has replaced them (the `feedbackOps` counter).
 - Clicking the active vote again clears it (`vote: null`). Changing the vote drops the reason.

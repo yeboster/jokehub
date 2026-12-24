@@ -54,17 +54,24 @@ export function sessionStorageOrNull(): Storage | null {
   try { return typeof window === 'undefined' ? null : window.sessionStorage; } catch { return null; }
 }
 
+/**
+ * Ids of cards whose save is still running in this tab. Module-level because a
+ * save outlives the page: leaving the studio does not cancel the write.
+ */
+export const savesInFlight = new Set<string>();
+
 export function readStoredBatches(storage: StorageLike | null, uid: string): StudioBatch[] {
   try {
     const raw = storage?.getItem(studioBatchesKey(uid));
     if (!raw) return [];
     const parsed = z.array(StudioBatchSchema).safeParse(JSON.parse(raw));
     if (!parsed.success) return [];
-    // A save that was in flight when the page went away has an unknown
-    // outcome; offering Save again is safer than a card stuck on "Saving".
+    // After a reload the outcome of an in-flight save is unknown; offering
+    // Save again is safer than a card stuck on "Saving". A save this tab still
+    // runs will report its outcome, so that card keeps waiting for it.
     return parsed.data.slice(0, STUDIO_BATCH_LIMIT).map(batch => ({
       ...batch,
-      jokes: batch.jokes.map(joke => joke.status === 'saving' ? { ...joke, status: 'idle' as const } : joke),
+      jokes: batch.jokes.map(joke => joke.status === 'saving' && !savesInFlight.has(joke.id) ? { ...joke, status: 'idle' as const } : joke),
     }));
   } catch {
     return [];

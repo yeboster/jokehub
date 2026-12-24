@@ -42,6 +42,7 @@ tests elsewhere (for example
 - `useJokeSamples`: `add` refuses a new sample when `TASTE_LIMITS.maxSamples` is reached. It also handles server limit errors (`code === 'SAMPLE_LIMIT'`, `status === 409`, or a message containing `SAMPLE_LIMIT`). A ref-based set of keys prevents adding the same normalized text twice at once.
 - `useJokeSamples`: `setActive` updates the list before the server answers and rolls back on failure. `importFiveStar` will not start while an import is running. It keeps only texts that pass `isUsableText` (at most `JOKE_GENERATION_LIMITS.contextTextChars` characters, with a non-empty normalized key) and stops at the sample cap.
 - `useStudioBatches`, `useJokeGeneration`, `useGenerationFeedback`, `useJokeSamples`: their doc comments say to mount them under a parent keyed by uid. `useStudioBatches` reads storage only once, when it first mounts.
+- `useStudioBatches`: `updateJoke` and `updateJokes` also work after unmount. They update the studio mounted since for the same uid (module-level `mountedUpdaters`), or else the stored batches. They never write when nothing is stored, so a sign-out stays clean.
 - All async Studio hooks check a `mounted` ref and skip state updates and toasts after unmount.
 
 ## Side Effects
