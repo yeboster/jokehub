@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { JokeVariationSchema, isNearDuplicateJoke, normalizeJokeKey, type JokeVariation } from '@/lib/jokeGenerationContract';
+import { JokeVariationSchema, isNearDuplicateJoke, jokeFingerprint, normalizeJokeKey, type JokeFingerprint, type JokeVariation } from '@/lib/jokeGenerationContract';
 import { lintJoke } from './joke-lint';
 
 export { JokeVariationSchema, type JokeVariation };
@@ -59,6 +59,21 @@ export function parseCriticRankings(output: unknown, candidateCount: number): Cr
   return byIndex.size ? { rankings: [...byIndex.values()] } : null;
 }
 
+/**
+ * Split candidates into fresh ones and copies or rewordings of a known
+ * (reference or saved) joke, so the critic is only paid to score fresh ones.
+ */
+export function screenCandidates<T extends Candidate>(candidates: readonly T[], known: readonly (string | JokeFingerprint)[]): { fresh: T[]; copies: T[] } {
+  const prints = known.map(item => (typeof item === 'string' ? jokeFingerprint(item) : item));
+  const fresh: T[] = [];
+  const copies: T[] = [];
+  for (const candidate of candidates) {
+    const own = jokeFingerprint(candidate.jokeText);
+    (prints.some(print => isNearDuplicateJoke(own, print)) ? copies : fresh).push(candidate);
+  }
+  return { fresh, copies };
+}
+
 export type JokeSelection = {
   jokes: JokeVariation[];
   objective: number;
@@ -90,46 +105,58 @@ function* combinations<T>(items: readonly T[], size: number, start = 0, prefix: 
   }
 }
 
+/** Distinct premises in a subset; two jokes landing on the same hinge are the same premise. */
+function countPremises(subset: readonly CriticRanking[], candidates: readonly Candidate[]): number {
+  const seen = new Set<string>();
+  let distinct = 0;
+  for (const ranking of subset) {
+    const hinge = normalizeJokeKey(candidates[ranking.index].hinge ?? '');
+    const keys = [`premise:${normalizeJokeKey(ranking.premiseKey)}`, ...(hinge ? [`hinge:${hinge}`] : [])];
+    if (!keys.some(key => seen.has(key))) distinct++;
+    keys.forEach(key => seen.add(key));
+  }
+  return distinct;
+}
+
 /**
- * Best eligible subset of size min(count, eligible unique jokes). Objective:
- * lint-adjusted score sum minus 2 per repeated premise and 1 per repeated
- * mechanism within the subset. Null only when no candidate is eligible.
+ * Best eligible subset of up to `count` jokes, none a rewording of another.
+ * A fuller subset wins first. Objective: lint-adjusted score sum minus 2 per
+ * repeated premise and 1 per repeated mechanism within the subset. Null only
+ * when no candidate is eligible.
  */
 export function selectJokes<T extends Candidate>(
   candidates: readonly T[],
   verdict: CriticOutput,
-  referenceTexts: readonly string[],
-  libraryTexts: readonly string[] = [],
+  known: readonly (string | JokeFingerprint)[],
   count = 3,
 ): JokeSelection | null {
-  const referenceKeys = new Set(referenceTexts.map(normalizeJokeKey));
+  const { fresh } = screenCandidates(candidates.filter(c => JokeVariationSchema.safeParse(c).success), known);
+  const freshCandidates = new Set(fresh);
   const eligible = verdict.rankings
-    .filter(r => {
-      const candidate = candidates[r.index];
-      return r.safeForGeneralAudience && r.fitsRequest && r.original
-        && JokeVariationSchema.safeParse(candidate).success
-        && !referenceKeys.has(normalizeJokeKey(candidate.jokeText))
-        && !libraryTexts.some(text => isNearDuplicateJoke(candidate.jokeText, text));
-    })
+    .filter(r => r.safeForGeneralAudience && r.fitsRequest && r.original && freshCandidates.has(candidates[r.index]))
     .sort((a, b) => a.index - b.index);
   const score = new Map(eligible.map(r => [r.index, adjustedScore(r, candidates[r.index])]));
-  const size = Math.min(Math.max(1, Math.floor(count)), new Set(eligible.map(r => normalizeJokeKey(candidates[r.index].jokeText))).size);
-  if (size === 0) return null;
-  let best: JokeSelection | null = null;
-  for (const subset of combinations(eligible, size)) {
-    if (new Set(subset.map(r => normalizeJokeKey(candidates[r.index].jokeText))).size !== size) continue;
-    const scoreSum = subset.reduce((sum, r) => sum + score.get(r.index)!, 0);
-    const premiseCount = new Set(subset.map(r => normalizeJokeKey(r.premiseKey))).size;
-    const mechanismCount = new Set(subset.map(r => normalizeJokeKey(r.mechanismKey))).size;
-    const selection: JokeSelection = {
-      objective: scoreSum - 2 * (size - premiseCount) - (size - mechanismCount),
-      scoreSum, premiseCount, mechanismCount,
-      indices: subset.map(r => r.index),
-      jokes: [...subset].sort((x, y) => score.get(y.index)! - score.get(x.index)! || x.index - y.index).map(r => candidates[r.index]),
-    };
-    if (!best || compareSelections(selection, best) > 0) best = selection;
+  const prints = new Map(eligible.map(r => [r.index, jokeFingerprint(candidates[r.index].jokeText)]));
+  const clash = (subset: readonly CriticRanking[]) => subset.some((a, i) =>
+    subset.slice(i + 1).some(b => isNearDuplicateJoke(prints.get(a.index)!, prints.get(b.index)!)));
+  for (let size = Math.min(Math.max(1, Math.floor(count)), eligible.length); size > 0; size--) {
+    let best: JokeSelection | null = null;
+    for (const subset of combinations(eligible, size)) {
+      if (clash(subset)) continue;
+      const scoreSum = subset.reduce((sum, r) => sum + score.get(r.index)!, 0);
+      const premiseCount = countPremises(subset, candidates);
+      const mechanismCount = new Set(subset.map(r => normalizeJokeKey(r.mechanismKey))).size;
+      const selection: JokeSelection = {
+        objective: scoreSum - 2 * (size - premiseCount) - (size - mechanismCount),
+        scoreSum, premiseCount, mechanismCount,
+        indices: subset.map(r => r.index),
+        jokes: [...subset].sort((x, y) => score.get(y.index)! - score.get(x.index)! || x.index - y.index).map(r => candidates[r.index]),
+      };
+      if (!best || compareSelections(selection, best) > 0) best = selection;
+    }
+    if (best) return best;
   }
-  return best;
+  return null;
 }
 
 /** Bounded feedback for ranked candidates; categories/context are not redundantly copied. */

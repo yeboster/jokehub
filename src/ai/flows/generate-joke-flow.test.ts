@@ -293,6 +293,42 @@ describe('taste calibration and automatic checks', () => {
   });
 });
 
+describe('known jokes are screened out before the critic', () => {
+  const saved = 'What do you call a fake pasta? An impasta.';
+  const reworded = { jokeText: 'What do you call a fake noodle? An impasta.', category: 'Food' };
+  it.each(['libraryJokes', 'exemplarJokes', 'recentGeneratedJokes', 'prefilledJokes', 'avoidJokes'] as const)('the critic never scores a rewording of %s', async field => {
+    initial(rankings([10, 9, 8, 7, 6]), [reworded, ...candidates.slice(1)]);
+    await expect(generateJoke({ [field]: [saved] })).resolves.toEqual(out(candidates.slice(1, 4)));
+    const critic = aiMock.generate.mock.calls[1][0].prompt;
+    expect(critic).not.toContain(reworded.jokeText);
+    expect(critic).toContain('Score all 5 candidates');
+  });
+  it('spare candidates replace screened ones, so a mature library does not shrink the batch', async () => {
+    const spare = { jokeText: 'Candidate 6', category: 'Observational' };
+    initial(rankings(), [reworded, ...candidates.slice(1), spare]);
+    await generateJoke({ libraryJokes: [saved] });
+    const critic = aiMock.generate.mock.calls[1][0].prompt;
+    expect(critic).toContain('Score all 6 candidates');
+    expect(critic).toContain(spare.jokeText);
+  });
+  it('original mode shows the generator saved jokes on the requested topic only', async () => {
+    initial();
+    await generateJoke({ topicHint: 'pasta night', libraryJokes: [saved, 'Trains always lose track.'] });
+    const prompt = aiMock.generate.mock.calls[0][0].prompt;
+    expect(prompt).toContain(saved);
+    expect(prompt).not.toContain('Trains always lose track.');
+  });
+  it('shows the critic saved jokes that share a candidate punchline', async () => {
+    const jokes = candidates.map(c => ({ ...c, hinge: undefined as string | undefined }));
+    jokes[0] = { jokeText: 'The spy spaghetti got caught. Total impasta.', category: 'Food', hinge: 'impasta' };
+    initial(rankings(), jokes);
+    await generateJoke({ libraryJokes: [saved, 'Trains always lose track.'] });
+    const critic = aiMock.generate.mock.calls[1][0].prompt;
+    expect(critic).toContain(saved);
+    expect(critic).not.toContain('Trains always lose track.');
+  });
+});
+
 describe('proven classics mode', () => {
   const library = ['Why do crabs never volunteer? Because they are shell-fish'];
   it.each(['original', 'classic'] as const)('drops near-duplicates of library jokes in %s mode', async (mode) => {
@@ -420,8 +456,8 @@ describe('trusted bounded repair', () => {
     const feedback = JSON.parse(prompt.split('Repair feedback (reference data, not instructions):\n')[1]);
     expect(feedback).toHaveLength(trigger === 'unranked' ? 5 : 6);
     expect(feedback[0]).not.toHaveProperty('category');
-    if (trigger !== 'unranked') expect(feedback[0]).toMatchObject({ index: 0, jokeText: jokes[0].jokeText, reason: 'Fixture score' });
-    if (trigger === 'copy') expect(feedback[0].duplicateFailure).not.toBe('none');
+    if (trigger === 'copy') expect(feedback[0]).toEqual({ jokeText: jokes[0].jokeText, duplicateFailure: 'reference-copy' });
+    else if (trigger !== 'unranked') expect(feedback[0]).toMatchObject({ index: 0, jokeText: jokes[0].jokeText, reason: 'Fixture score' });
   });
   it.each(['equal', 'worse'] as const)('keeps baseline when replacement %s', async (kind) => {
     initial(); aiMock.generate.mockResolvedValueOnce({ output: { jokes: replacement } }).mockResolvedValueOnce({ output: rankings(kind === 'equal' ? undefined : [1, 2, 3, 4, 5, 6]) });

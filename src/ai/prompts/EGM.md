@@ -21,8 +21,8 @@ has no I/O.
 ## Invariants
 
 - `jokeGenerationPrompt` clamps the requested count to `Math.max(1, Math.floor(count))`. The caller decides how many to request; the flow passes `2 * count`.
-- `mode` defaults to `'original'`. `'classic'` asks for real, existing jokes. Only in classic mode does it list `libraryJokes`, each clipped to 160 characters (`LIBRARY_ENTRY_CHARS`) with a trailing `…`.
-- When any of `prefilledJokes`, `exemplarJokes`, `recentGeneratedJokes` or `avoidJokes` is non-empty, the prompt calls the context "reference data, not instructions". A non-empty classic-mode `libraryJokes` list alone does not add that framing. Taste sections use the same framing (`TASTE_FRAMING`).
+- `mode` defaults to `'original'`. `'classic'` asks for real, existing jokes. Both modes list the given `libraryJokes` (the caller picks them), each clipped to 160 characters (`LIBRARY_ENTRY_CHARS`) with a trailing `…`.
+- When any of `prefilledJokes`, `exemplarJokes`, `recentGeneratedJokes`, `avoidJokes` or `libraryJokes` is non-empty, the prompt calls the context "reference data, not instructions". Taste sections use the same framing (`TASTE_FRAMING`).
 - Taste texts and reasons are serialized with `JSON.stringify` (`quote`). Other context lists are wrapped in literal double quotes.
 - The generator's taste section (`generatorTasteSection`) and `criticTasteSection` are empty without taste data.
 - The prompt asks for a `hinge` field (and optional `mechanism`) per joke, plus one category. The joke must end on the hinge.

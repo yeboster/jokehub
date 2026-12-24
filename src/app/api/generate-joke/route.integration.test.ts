@@ -63,7 +63,8 @@ describe('generation route → real flow integration', () => {
     vi.stubEnv('JOKEHUB_ENABLE_JOKE_REPAIR', 'true');
     const replacements = candidates.map(joke => ({ ...joke, jokeText: `Repaired ${joke.jokeText}` }));
     mocks.generate.mockResolvedValueOnce({ output: { jokes: candidates } }).mockResolvedValueOnce({ output: verdict() })
-      .mockResolvedValueOnce({ output: { jokes: replacements } }).mockResolvedValueOnce({ output: verdict() });
+      .mockResolvedValueOnce({ output: { jokes: replacements } })
+      .mockResolvedValueOnce({ output: { rankings: verdict().rankings.map(row => ({ ...row, score: 10 })) } });
     const response = await POST(request({ recentGeneratedJokes: ['Candidate 0'], useServerExemplars: false }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ jokes: replacements.slice(0, 3), model: DEFAULT_GENERATE_MODEL, requestedCount: 3 });
