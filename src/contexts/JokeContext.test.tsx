@@ -2,14 +2,14 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
-  toast: vi.fn(), getJokeById: vi.fn(), addJoke: vi.fn(), importJokes: vi.fn(), updateJoke: vi.fn(), subscribe: vi.fn(),
+  toast: vi.fn(), getJokeById: vi.fn(), addJoke: vi.fn(), importJokes: vi.fn(), updateJoke: vi.fn(), subscribe: vi.fn(), fetchAllRatings: vi.fn(),
   auth: { user: null as null | { uid: string }, loading: false },
 }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: mocks.toast }) }));
 vi.mock('./AuthContext', () => ({ useAuth: () => mocks.auth }));
 vi.mock('@/services/jokeService', () => ({ getJokeById: mocks.getJokeById, addJoke: mocks.addJoke, importJokes: mocks.importJokes, updateJoke: mocks.updateJoke }));
 vi.mock('@/services/categoryService', () => ({ subscribeToUserCategories: mocks.subscribe }));
-vi.mock('@/services/ratingService', () => ({}));
+vi.mock('@/services/ratingService', () => ({ fetchAllRatingsForJoke: mocks.fetchAllRatings }));
 import { JokeProvider, useJokes } from './JokeContext';
 
 let container: HTMLDivElement; let root: Root;
@@ -38,6 +38,14 @@ describe('getJokeById', () => {
     mocks.getJokeById.mockRejectedValue(failure);
     await expect(context.getJokeById('j1')).rejects.toBe(failure);
     expect(mocks.toast).not.toHaveBeenCalled();
+  });
+});
+
+describe('fetchAllRatingsForJoke', () => {
+  it('returns null on a failed read, so the page can tell it from a joke without ratings', async () => {
+    mocks.fetchAllRatings.mockRejectedValue(new Error('offline'));
+    await expect(context.fetchAllRatingsForJoke('j1')).resolves.toBeNull();
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn't load the ratings" }));
   });
 });
 

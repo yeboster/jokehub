@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { SearchX, ShieldAlert } from 'lucide-react';
 
@@ -8,6 +8,7 @@ import type { Joke, UserRating } from '@/lib/types';
 import { useJokes } from '@/contexts/JokeContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { ratingDocId } from '@/services/ratingService';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import BackToFeedButton from '@/components/joke/BackToFeedButton';
@@ -48,6 +49,8 @@ export default function JokeShowPage() {
   // All Users' Ratings State (for average and community list)
   const [allUserRatings, setAllUserRatings] = useState<UserRating[]>([]);
   const [isLoadingAllRatings, setIsLoadingAllRatings] = useState<boolean>(true);
+  const [ratingsFailed, setRatingsFailed] = useState(false);
+  const ratingsSection = useRef<HTMLDivElement>(null);
 
   // Explanation state
   const [explanation, setExplanation] = useState<string>('');
@@ -152,6 +155,30 @@ export default function JokeShowPage() {
   }, [user, toast]);
 
 
+  const loadRatings = useCallback(async (id: string) => {
+    setRatingsFailed(false);
+    setIsLoadingCurrentUserRating(true);
+    setIsLoadingAllRatings(true);
+    const allRatings = await fetchAllRatingsForJoke(id);
+    // Without the saved rating the form would look unrated, and submitting it
+    // would overwrite the user's earlier comment, so a failed read hides it.
+    setRatingsFailed(allRatings === null);
+    setAllUserRatings(allRatings ?? []);
+    const userRating = user ? allRatings?.find(rating => rating.userId === user.uid) : undefined;
+    setCurrentUserRating(userRating ?? null);
+    setRatingInputValue(userRating?.stars ?? 0);
+    setCommentInputValue(userRating?.comment ?? '');
+    setIsLoadingCurrentUserRating(false);
+    setIsLoadingAllRatings(false);
+  }, [user, fetchAllRatingsForJoke]);
+
+  const handleRetryRatings = () => {
+    if (!joke) return;
+    // The retry button goes away; keep keyboard focus in the section.
+    ratingsSection.current?.focus();
+    void loadRatings(joke.id);
+  };
+
   useEffect(() => {
     async function fetchJokeAndAllRatings() {
       if (!jokeId) {
@@ -175,29 +202,7 @@ export default function JokeShowPage() {
           setExplanation(fetchedJoke.explanation ?? '');
           setIsExplanationLoading(false);
 
-          // Fetch all ratings for this joke
-          const allRatings = await fetchAllRatingsForJoke(jokeId);
-          setAllUserRatings(allRatings);
-          setIsLoadingAllRatings(false);
-
-          // Determine current user's rating from the allRatings list
-          if (user) {
-            const userRating = allRatings.find(rating => rating.userId === user.uid);
-            if (userRating) {
-              setCurrentUserRating(userRating);
-              setRatingInputValue(userRating.stars);
-              setCommentInputValue(userRating.comment || '');
-            } else {
-              setCurrentUserRating(null);
-              setRatingInputValue(0);
-              setCommentInputValue('');
-            }
-          } else {
-            setCurrentUserRating(null);
-            setRatingInputValue(0);
-            setCommentInputValue('');
-          }
-          setIsLoadingCurrentUserRating(false);
+          await loadRatings(jokeId);
 
         } else {
           setError("Joke not found. It might have been deleted or the ID is incorrect.");
@@ -223,7 +228,7 @@ export default function JokeShowPage() {
       setIsLoadingCurrentUserRating(false);
       setIsLoadingAllRatings(false);
     }
-  }, [jokeId, user, getJokeById, fetchAllRatingsForJoke, authLoading]);
+  }, [jokeId, getJokeById, loadRatings, authLoading]);
 
   useEffect(() => {
     if (isLoading || authLoading) {
@@ -388,27 +393,43 @@ export default function JokeShowPage() {
         onExplain={() => streamExplanation(joke.id)}
       />
 
-      {/* User Rating Section */}
-      <RatingForm
-        joke={joke}
-        user={user}
-        currentUserRating={currentUserRating}
-        ratingInputValue={ratingInputValue}
-        commentInputValue={commentInputValue}
-        isSubmittingRating={isSubmittingRating}
-        isLoadingCurrentUserRating={isLoadingCurrentUserRating}
-        onRatingInputChange={setRatingInputValue}
-        onCommentInputChange={setCommentInputValue}
-        onSubmit={handleRatingSubmit}
-      />
+      <div ref={ratingsSection} tabIndex={-1} className="outline-none">
+        {ratingsFailed ? (
+          <Card className="shadow-sm">
+            <CardHeader>
+              <CardTitle as="h2">Ratings &amp; Comments</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted-foreground">The ratings did not load, so you can&apos;t rate this joke yet.</p>
+              <Button variant="outline" onClick={handleRetryRatings}>Try again</Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <>
+            {/* User Rating Section */}
+            <RatingForm
+              joke={joke}
+              user={user}
+              currentUserRating={currentUserRating}
+              ratingInputValue={ratingInputValue}
+              commentInputValue={commentInputValue}
+              isSubmittingRating={isSubmittingRating}
+              isLoadingCurrentUserRating={isLoadingCurrentUserRating}
+              onRatingInputChange={setRatingInputValue}
+              onCommentInputChange={setCommentInputValue}
+              onSubmit={handleRatingSubmit}
+            />
 
-      {/* Ratings & Comments Section */}
-      <CommunityRatings
-        allUserRatings={allUserRatings}
-        isLoadingAllRatings={isLoadingAllRatings}
-        averageRating={averageRating}
-        otherUserRatingsToDisplay={otherUserRatingsToDisplay}
-      />
+            {/* Ratings & Comments Section */}
+            <CommunityRatings
+              allUserRatings={allUserRatings}
+              isLoadingAllRatings={isLoadingAllRatings}
+              averageRating={averageRating}
+              otherUserRatingsToDisplay={otherUserRatingsToDisplay}
+            />
+          </>
+        )}
+      </div>
 
     </div>
   );

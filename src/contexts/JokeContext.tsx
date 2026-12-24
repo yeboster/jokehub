@@ -53,7 +53,8 @@ interface JokeContextProps {
     stars: number,
     comment?: string
   ) => Promise<ratingService.RatingAggregates | undefined>;
-  fetchAllRatingsForJoke: (jokeId: string) => Promise<UserRating[]>;
+  /** Null when the read failed (already announced); an empty list means no ratings. */
+  fetchAllRatingsForJoke: (jokeId: string) => Promise<UserRating[] | null>;
 }
 
 const JokeContext = createContext<JokeContextProps | undefined>(undefined);
@@ -413,7 +414,7 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const fetchAllRatingsForJoke = useCallback(
-    async (jokeId: string): Promise<UserRating[]> => {
+    async (jokeId: string): Promise<UserRating[] | null> => {
       try {
         return await ratingService.fetchAllRatingsForJoke(jokeId);
       } catch (error) {
@@ -421,7 +422,7 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const err = error as any;
             console.error('Error fetching all ratings in context:', err);
             toast({ title: "Couldn't load the ratings", description: 'Please try again.', variant: 'destructive' });
-            return [];
+            return null;
           }
     },
     [toast]

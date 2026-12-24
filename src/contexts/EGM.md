@@ -34,7 +34,7 @@ Client-side React context providers (`"use client"`) for authentication and joke
   - `toggleUsed(id, currentUsedStatus)`, `updateJoke(jokeId, updatedData)`, `deleteJoke(jokeId)`
   - `getJokeById(jokeId) => Promise<Joke | null>`
   - `submitUserRating(jokeId, stars, comment?) => Promise<ratingService.RatingAggregates | undefined>`
-  - `fetchAllRatingsForJoke(jokeId) => Promise<UserRating[]>`
+  - `fetchAllRatingsForJoke(jokeId) => Promise<UserRating[] | null>`
 
 ## Invariants
 
@@ -61,7 +61,7 @@ Client-side React context providers (`"use client"`) for authentication and joke
 - `handleApiCall` shows exactly one success toast when `success` is non-null. `addJoke`, `importJokes`, and `submitUserRating` pass `null`, so their callers announce success.
 - `handleApiCall` re-throws errors. It shows no error toast when the message contains `Category name cannot be empty` or `permission denied`.
 - `getJokeById` returns `null` only when the joke does not exist. A failed read is logged with `console.error` and rethrown, with no toast, so the calling page shows its own failure state.
-- `fetchAllRatingsForJoke` never throws. On error it shows the destructive toast "Couldn't load the ratings" and returns `[]`.
+- `fetchAllRatingsForJoke` never throws. On error it shows the destructive toast "Couldn't load the ratings" and returns `null`; `[]` means the joke has no ratings.
 - Successful mutations patch local `jokes` in place instead of refetching:
   - `toggleUsed` flips `used`.
   - `updateJoke` merges `updatedData`.
