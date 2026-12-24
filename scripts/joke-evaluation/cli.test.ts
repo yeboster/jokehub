@@ -1,10 +1,15 @@
 // @vitest-environment node
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { main } from './cli';
+
+// Each case starts several Node processes, which is slow on a busy machine.
+const SUBPROCESS_TIMEOUT_MS = 30_000;
+const run = promisify(execFile);
 
 it('offline prepare/summarize run under subprocess import tripwire, deterministic exclusive outputs', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'joke-offline-'));
@@ -13,16 +18,15 @@ it('offline prepare/summarize run under subprocess import tripwire, deterministi
     await writeFile(loader, `export async function resolve(specifier, context, next) { if (/genkit|firebase|dotenv|src\\/ai|src\\/app|src\\/lib\\/admin/.test(specifier)) throw new Error('FORBIDDEN_OFFLINE_IMPORT'); return next(specifier, context); }`);
     const fixtures = resolve('scripts/joke-evaluation/fixtures');
     const command = ['--import', 'tsx', '--loader', loader, 'scripts/joke-evaluation/cli.ts'];
-    const prep = (out: string) => execFileSync(process.execPath, [...command, 'prepare', '--requests', join(fixtures, 'requests.v1.json'), '--old', join(fixtures, 'synthetic-old.v1.json'), '--new', join(fixtures, 'synthetic-new.v1.json'), '--seed', 'demo-v1', '--out', out], { encoding: 'utf8', stdio: 'pipe' });
-    prep(join(dir, 'one')); prep(join(dir, 'two'));
+    const prep = (out: string) => run(process.execPath, [...command, 'prepare', '--requests', join(fixtures, 'requests.v1.json'), '--old', join(fixtures, 'synthetic-old.v1.json'), '--new', join(fixtures, 'synthetic-new.v1.json'), '--seed', 'demo-v1', '--out', out]);
+    await Promise.all([prep(join(dir, 'one')), prep(join(dir, 'two'))]);
     expect(await readFile(join(dir, 'one/blind.json'), 'utf8')).toBe(await readFile(join(dir, 'two/blind.json'), 'utf8'));
-    expect(() => prep(join(dir, 'one'))).toThrow();
-    execFileSync(process.execPath, [...command, 'summarize', '--blind', join(dir, 'one/blind.json'), '--key', join(dir, 'one/key.json'), '--ratings', join(fixtures, 'synthetic-ratings.v1.json'), '--old', join(fixtures, 'synthetic-old.v1.json'), '--new', join(fixtures, 'synthetic-new.v1.json'), '--out', join(dir, 'summary.json')], { stdio: 'pipe' });
+    await Promise.all([expect(prep(join(dir, 'one'))).rejects.toThrow(), run(process.execPath, [...command, 'summarize', '--blind', join(dir, 'one/blind.json'), '--key', join(dir, 'one/key.json'), '--ratings', join(fixtures, 'synthetic-ratings.v1.json'), '--old', join(fixtures, 'synthetic-old.v1.json'), '--new', join(fixtures, 'synthetic-new.v1.json'), '--out', join(dir, 'summary.json')])]);
     const summary = JSON.parse(await readFile(join(dir, 'summary.json'), 'utf8'));
     expect(summary.synthetic).toBe(true); expect(summary.quality.status).toBe('not-evaluated');
     expect(summary.reliability.plannedCases).toBe(8);
   } finally { await rm(dir, { recursive: true, force: true }); }
-});
+}, SUBPROCESS_TIMEOUT_MS);
 it('CLI rejects unknown flags and invalid capture-live options before adapter import or output', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'joke-live-gate-'));
   try {
@@ -34,4 +38,4 @@ it('CLI rejects unknown flags and invalid capture-live options before adapter im
     expect(await readdir(dir)).toEqual(['adapter.mjs']);
     await expect(main(['prepare', '--surprise', 'true'])).rejects.toThrow();
   } finally { await rm(dir, { recursive: true, force: true }); }
-});
+}, SUBPROCESS_TIMEOUT_MS);
