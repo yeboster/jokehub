@@ -152,7 +152,8 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - If either normalized key is empty, the result is false (two texts that both normalize to `''` are not duplicates).
   - Otherwise equal keys are duplicates.
   - Otherwise stopwords are removed, including the knock-knock frame (`knock`, `whos`, `there`). If either side has fewer than 3 remaining words (`NEAR_DUPLICATE_MIN_WORDS`), the result is false.
-  - Otherwise the result is a Jaccard similarity of at least 0.6 (`NEAR_DUPLICATE_SIMILARITY`).
+  - Otherwise the texts are duplicates at a Jaccard similarity of at least 0.6 (`NEAR_DUPLICATE_SIMILARITY`).
+  - Texts with the same last content word (`JokeFingerprint.ending`) are already duplicates at 0.3 when they share at least 2 other words that are not stock phrasing (`FRAME_WORDS`): the same punchline with a rewritten setup.
 - **Stream format (`readGenerationStream`):**
   - The body is NDJSON, one frame per `\n`-delimited line. Blank lines are skipped.
   - Every frame needs a non-empty `requestId` that matches the first frame's.

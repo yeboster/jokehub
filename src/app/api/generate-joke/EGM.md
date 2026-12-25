@@ -41,7 +41,7 @@ Route handler for `POST /api/generate-joke`. It validates the request, loads ser
 - Error text sent to clients is limited to the allowlist in `publicFailure`. The source comment says provider errors may contain prompts or credentials.
 - Callers whose `via` is not `'api-token'` are rate-limited under the key scope `'generate-joke'`.
 - A taste profile is loaded only when `authResult.via === 'id-token'` and `useTasteProfile !== false`.
-- Taste-profile loading never fails the request. Any error is logged as `taste-unavailable` and generation continues without taste.
+- Firestore context never fails or stalls the request. Each read (exemplars, avoid examples, library, taste profile) gets `CONTEXT_TIMEOUT_MS` (6 s); one that errors or does not answer is left out, and the others are kept. Without the library, a saved joke can be returned again. Logged as `context-unavailable` (`source`, `reason`) or `taste-unavailable` (`reason`), where `reason` is `timeout` or `error`.
 - Stored taste data is treated as untrusted. `sanitizeTasteProfile` drops invalid texts and enforces the `JOKE_GENERATION_LIMITS.taste*` caps.
 - Unless `useServerExemplars === false`, the route fetches server exemplars, avoid examples and library jokes. With `false`, all three are empty.
 - Avoid examples use the caller's own thumbs-down feedback: `fetchAvoidExamples(authResult.userId)`, which is `'api-user'` for API-token callers. This does not depend on `useTasteProfile`.

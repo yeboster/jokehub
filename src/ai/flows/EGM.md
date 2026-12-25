@@ -55,7 +55,7 @@ routes `src/app/api/generate-joke/route.ts` and
 
 ### `joke-lint.ts`
 
-- `lintJoke(text, hinge?, { freeFormat = false }?): JokeLintIssue[]`. Issues are `'too-long' | 'exclamation' | 'marked-pun' | 'trailing-explanation'`.
+- `lintJoke(text, hinge?, { freeFormat = false }?): JokeLintIssue[]`. Issues are `'too-long' | 'exclamation' | 'marked-pun' | 'trailing-explanation' | 'stock-joke'`.
 - `MAX_JOKE_WORDS = 20`.
 
 ### `generation-errors.ts`
@@ -113,7 +113,8 @@ routes `src/app/api/generate-joke/route.ts` and
 ### Selection (`joke-selection.ts`)
 
 - `CriticOutput.formatOverride` is true only when the critic returned a literal `true`: the request explicitly asks for a format or length outside the one-liner defaults. The flow forces it to false without a topic hint. It lifts the `too-long` and `trailing-explanation` checks.
-- `parseCriticRankings` drops invalid, out-of-range, and duplicate-index rows; the first valid row per index wins. It returns `null` when no row is valid.
+- The critic returns `reason` before the gates and `score` last (`CriticModelOutputSchema` field order), so the score follows from the reason.
+- `parseCriticRankings` drops invalid, out-of-range, and duplicate-index rows; the first valid row per index wins. A `reason` over 500 characters is cut, not dropped. It returns `null` when no row is valid.
 - `selectJokes` eligibility requires all of these:
   - `safeForGeneralAudience`, `fitsRequest`, and `original` are all true;
   - the raw score is above `floor`;
@@ -140,6 +141,7 @@ routes `src/app/api/generate-joke/route.ts` and
   - `exclamation`: the text contains `!` or `！`.
   - `marked-pun`: one to three words wrapped in single quotes or asterisks. Double quotes are ignored.
   - `trailing-explanation`: more than 3 words after the last occurrence of the hinge.
+  - `stock-joke`: every cue word of one entry in `STOCK_JOKES` (`../prompts/stock-jokes.ts`) appears, alone or with `-s`, `-es`, `-ed` or `-ing`. Applies in every mode and format. It costs points only; the critic decides whether the joke is original.
 
 ### Errors (`generation-errors.ts`)
 

@@ -128,7 +128,7 @@ describe('explicit-index quality selection', () => {
   });
   it.each([
     ['safeForGeneralAudience', 'true'], ['fitsRequest', 1], ['original', null], ['score', NaN], ['score', Infinity],
-    ['score', 0], ['score', 11], ['reason', '  '], ['reason', 'x'.repeat(501)],
+    ['score', 0], ['score', 11], ['reason', '  '],
     ['premiseKey', '!!!'], ['mechanismKey', ''], ['premiseKey', 'x'.repeat(81)],
   ])('drops a row with malformed critic field %s=%s and keeps the others', async (key, value) => {
     const verdict = rankings([9, 2, 4, 8, 3, 7]); Object.assign(verdict.rankings[0], { [key]: value }); initial(verdict);
@@ -393,6 +393,9 @@ describe('taste calibration and automatic checks', () => {
     const critic = aiMock.generate.mock.calls[1][0];
     expect(critic.system).toContain('Judge each joke as heard once, read aloud to a mixed team at a stand-up');
     expect(critic.system).toMatch(/no real twist.*does not follow from the setup.*too subtle.*4 or less/);
+    expect(critic.system).toMatch(/reason first.*both meanings of the hinge.*what the punchline overturns/);
+    expect(critic.system).toMatch(/one of the meanings does not fit the sentence.*4 or less/);
+    expect(critic.system).toMatch(/a well-known joke, reworded or not/);
   });
   it('reports lint issues in repair feedback and treats penalized jokes as weak', async () => {
     const jokes = candidates.map(c => ({ ...c }));

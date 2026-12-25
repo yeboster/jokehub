@@ -12,12 +12,14 @@ export const LINT_PENALTY = 2;
 export const WEAK_SCORE = 4;
 const lintFor = ({ jokeText, hinge }: Candidate, verdict: CriticOutput) => lintJoke(jokeText, hinge, { freeFormat: verdict.formatOverride });
 
+/** Reasons are fed back to the generator, so a wordy one is shortened; the row still counts. */
+const MAX_REASON_CHARS = 500;
 const descriptor = z.string().trim().min(1).max(80).refine(text => !!normalizeJokeKey(text));
 /** One valid critic row. The index range is checked against the candidate count separately. */
 export const CriticRankingSchema = z.object({
   index: z.number().int().min(0),
   score: z.number().finite().min(1).max(10),
-  reason: z.string().trim().min(1).max(500),
+  reason: z.string().trim().min(1).transform(text => text.slice(0, MAX_REASON_CHARS)),
   safeForGeneralAudience: z.boolean(),
   fitsRequest: z.boolean(),
   original: z.boolean(),
@@ -27,17 +29,19 @@ export const CriticRankingSchema = z.object({
 /**
  * Shape requested from the model. Deliberately loose: Genkit rejects output
  * that fails this schema, so per-row rules are applied by parseCriticRankings.
+ * The model fills fields in this order: the reason comes first and the score
+ * last, so the score follows from the reasoning instead of the reverse.
  */
 export const CriticModelOutputSchema = z.object({
   rankings: z.array(z.object({
     index: z.number(),
-    score: z.number(),
     reason: z.string(),
     safeForGeneralAudience: z.boolean(),
     fitsRequest: z.boolean(),
     original: z.boolean(),
     premiseKey: z.string(),
     mechanismKey: z.string(),
+    score: z.number(),
   })),
   formatOverride: z.boolean().optional(),
 });

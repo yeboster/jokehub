@@ -19,6 +19,8 @@ export const maxDuration = 120;
 const RATE_LIMIT = { limit: 10, windowMs: 5 * 60_000 };
 /** The largest valid body (every context list full of escaped 2000-character texts) stays below this. */
 const MAX_BODY_BYTES = 1024 * 1024;
+/** Firestore context is optional: a stalled read may not eat the generation budget. */
+const CONTEXT_TIMEOUT_MS = 6_000;
 const ContextTextSchema = z.string().max(JOKE_GENERATION_LIMITS.contextTextChars)
   .refine(text => !!normalizeJokeKey(text), 'Context text must not be empty.');
 const ApiInputSchema = z.object({
@@ -40,6 +42,20 @@ function publicFailure(error: unknown) {
   const message = error instanceof Error ? error.message : '';
   return Object.hasOwn(PUBLIC_GENERATION_ERRORS, message) ? { error: message, code: PUBLIC_GENERATION_ERRORS[message] }
     : { error: 'Could not generate jokes. Please try again.', code: 'GENERATION_FAILED' };
+}
+
+/** Result of an optional read, or `fallback` when it fails or does not answer in time. */
+async function optionalRead<T>(read: () => Promise<T>, fallback: T, onUnavailable: (reason: 'timeout' | 'error') => void): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<T>(resolve => {
+    timer = setTimeout(() => { onUnavailable('timeout'); resolve(fallback); }, CONTEXT_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([Promise.resolve().then(read), timeout]);
+  } catch {
+    onUnavailable('error');
+    return fallback;
+  } finally { clearTimeout(timer); }
 }
 
 const validText = (value: unknown): value is string =>
@@ -125,14 +141,15 @@ export async function POST(request: NextRequest) {
       log('started', { allowRepair, requestedCount: input.count ?? JOKE_GENERATION_LIMITS.defaultCount });
       send({ type: 'progress', requestId, stage: 'examples', callCount: 0, elapsedMs: Date.now() - started, model });
       const useServer = input.useServerExemplars !== false;
-      // Taste never fails the request: any error yields no taste profile.
-      const tasteLoad: Promise<TasteProfile | undefined> = userId
-        ? Promise.resolve().then(() => loadTasteProfile(userId)).then(sanitizeTasteProfile).catch(() => { log('taste-unavailable'); return undefined; })
-        : Promise.resolve(undefined);
-      const [[serverExemplars, avoidJokes, libraryJokes], taste] = useServer || userId ? await Promise.all([
-        useServer ? Promise.all([fetchJokeExemplars(), fetchAvoidExamples(authResult.userId), fetchLibraryJokeTexts()]) : Promise.resolve([[], [], []] as string[][]),
-        tasteLoad,
-      ]) : [[[], [], []] as string[][], undefined];
+      // Context never fails or stalls the request: what does not load is left out.
+      const saved = (source: string, read: () => Promise<string[]>): Promise<string[]> =>
+        useServer ? optionalRead(read, [], reason => log('context-unavailable', { source, reason })) : Promise.resolve([]);
+      const [serverExemplars, avoidJokes, libraryJokes, taste] = !useServer && !userId ? [[], [], [], undefined] : await Promise.all([
+        saved('exemplars', () => fetchJokeExemplars()),
+        saved('avoid', () => fetchAvoidExamples(authResult.userId)),
+        saved('library', () => fetchLibraryJokeTexts()),
+        userId ? optionalRead(async () => sanitizeTasteProfile(await loadTasteProfile(userId)), undefined, reason => log('taste-unavailable', { reason })) : undefined,
+      ]);
       if (taste) log('taste-loaded', { samples: taste.samples.length, liked: taste.liked.length, disliked: taste.disliked.length });
       if (lifecycle.signal.aborted) throw new Error('Request disconnected');
       // Exemplars already count as copy references in the flow; listing them as

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
-  compareSelections, hasRepairTrigger, parseCriticRankings, repairFeedback, screenCandidates, selectJokes,
+  CriticModelOutputSchema, compareSelections, hasRepairTrigger, parseCriticRankings, repairFeedback, screenCandidates, selectJokes,
   type CriticOutput, type JokeSelection,
 } from './joke-selection';
 
@@ -152,11 +152,20 @@ describe('tolerant critic parsing', () => {
   });
   it.each([
     ['safeForGeneralAudience', 'true'], ['fitsRequest', 1], ['original', null], ['score', NaN], ['score', Infinity],
-    ['score', 0], ['score', 11], ['reason', '  '], ['reason', 'x'.repeat(501)],
+    ['score', 0], ['score', 11], ['reason', '  '],
     ['premiseKey', '!!!'], ['mechanismKey', ''], ['premiseKey', 'x'.repeat(81)],
   ])('drops a row with malformed %s=%s and keeps the rest', (key, value) => {
     const assessment = verdict(); Object.assign(assessment.rankings[0], { [key]: value });
     expect(parseCriticRankings(assessment, 6)?.rankings.map(r => r.index)).toEqual([1, 2, 3, 4, 5]);
+  });
+  it('shortens a wordy reason instead of dropping the scored joke', () => {
+    const assessment = verdict(); assessment.rankings[0].reason = 'x'.repeat(900);
+    expect(parseCriticRankings(assessment, 6)?.rankings[0].reason).toBe('x'.repeat(500));
+  });
+  it('asks the critic for its reason before its verdicts, so the score follows from it', () => {
+    const fields = Object.keys(CriticModelOutputSchema.shape.rankings.element.shape);
+    expect(fields.slice(0, 2)).toEqual(['index', 'reason']);
+    expect(fields.at(-1)).toBe('score');
   });
   it('trims reasons/descriptors and accepts exact bounds', () => {
     const assessment = verdict(); Object.assign(assessment.rankings[0], { reason: 'x'.repeat(500), premiseKey: 'y'.repeat(80), mechanismKey: '  m  ' });

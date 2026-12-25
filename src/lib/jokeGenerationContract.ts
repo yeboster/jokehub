@@ -79,13 +79,20 @@ const STOPWORDS = new Set(('a an the is are was were be been to of and or in on 
   'knock whos there').split(' '));
 const NEAR_DUPLICATE_MIN_WORDS = 3;
 const NEAR_DUPLICATE_SIMILARITY = 0.6;
+/** Jokes that end on the same word need less overlap, but must share this many words that carry the premise. */
+const SAME_ENDING_SIMILARITY = 0.3;
+const SAME_ENDING_SHARED_WORDS = 2;
+/** Stock phrasing: two jokes sharing only these and an ending are different jokes. */
+const FRAME_WORDS = new Set(('joke jokes about but tell told ill say said ask asked try tried trying go went get got walk walks walked into ' +
+  'then always too many some').split(' '));
 
-/** Normalized key and content words, so one text can be compared with many cheaply. */
-export type JokeFingerprint = { key: string; words: ReadonlySet<string> };
+/** Normalized key, content words and the last content word, so one text can be compared with many cheaply. */
+export type JokeFingerprint = { key: string; words: ReadonlySet<string>; ending: string };
 
 export function jokeFingerprint(text: string): JokeFingerprint {
   const key = normalizeJokeKey(text);
-  return { key, words: new Set(key.split(' ').filter(word => word && !STOPWORDS.has(word))) };
+  const words = key.split(' ').filter(word => word && !STOPWORDS.has(word));
+  return { key, words: new Set(words), ending: words.at(-1) ?? '' };
 }
 
 /** Shared content words over all content words, 0 to 1. */
@@ -96,6 +103,12 @@ export function jokeSimilarity(a: JokeFingerprint, b: JokeFingerprint): number {
   return total ? shared / total : 0;
 }
 
+/** Same punchline word on the same premise, with the rest of the setup rewritten. */
+function sharesPunchline(a: JokeFingerprint, b: JokeFingerprint, similarity: number): boolean {
+  if (a.ending !== b.ending || similarity < SAME_ENDING_SIMILARITY) return false;
+  return [...a.words].filter(word => word !== a.ending && b.words.has(word) && !FRAME_WORDS.has(word)).length >= SAME_ENDING_SHARED_WORDS;
+}
+
 /** Same joke reworded: content-word overlap, so retold classics match the user's saved copy. */
 export function isNearDuplicateJoke(a: string | JokeFingerprint, b: string | JokeFingerprint): boolean {
   const left = typeof a === 'string' ? jokeFingerprint(a) : a;
@@ -103,5 +116,6 @@ export function isNearDuplicateJoke(a: string | JokeFingerprint, b: string | Jok
   if (!left.key || !right.key) return false;
   if (left.key === right.key) return true;
   if (left.words.size < NEAR_DUPLICATE_MIN_WORDS || right.words.size < NEAR_DUPLICATE_MIN_WORDS) return false;
-  return jokeSimilarity(left, right) >= NEAR_DUPLICATE_SIMILARITY;
+  const similarity = jokeSimilarity(left, right);
+  return similarity >= NEAR_DUPLICATE_SIMILARITY || sharesPunchline(left, right, similarity);
 }

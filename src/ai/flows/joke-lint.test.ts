@@ -40,6 +40,27 @@ describe('lintJoke', () => {
     expect(lintJoke('The hinge lands and then four more words.', 'lands')).toEqual(['trailing-explanation']);
   });
 
+  it.each([
+    'They asked if I play the piano by ear. I said no, by the window.',
+    'Two parallel lines wanted to date, but they could never meet.',
+    'The baker left town. He kneaded a change.',
+    'The scarecrow got a prize because he stood out in his fields.',
+    'Our hide-and-seek champion retired, and nobody can find him.',
+  ])('flags a famous joke told as new: %j', text => {
+    expect(lintJoke(text)).toEqual(['stock-joke']);
+  });
+
+  it.each([
+    // The subject alone is fair game; only subject plus the worn punchline counts.
+    'The piano mover quit. He said the pay was too low key.',
+    'Our calendar app crashed, and now nobody has a date.',
+    'The fog cancelled our picnic, so we ate in the car.',
+    'My needy sourdough starter wants attention twice a day.',
+    'The early pianist gets the good stool.',
+  ])('accepts a fresh joke on the same subject: %j', text => {
+    expect(lintJoke(text)).toEqual([]);
+  });
+
   it('a requested free format lifts the length and ending rules, not the delivery rules', () => {
     const long = `The hinge lands ${Array.from({ length: 25 }, () => 'word').join(' ')}!`;
     expect(lintJoke(long, 'lands')).toEqual(['too-long', 'exclamation', 'trailing-explanation']);
