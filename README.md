@@ -8,6 +8,17 @@ To get started, take a look at src/app/page.tsx.
 
 - `JOKEHUB_JARVIS_USER_ID` — Firebase UID that jokes added via `POST /api/jokes/add` are attributed to. Required; the endpoint returns a 500 if unset.
 - `JOKEHUB_ENABLE_JOKE_REPAIR` — optional, server-only repair opt-in. Only literal `true` enables one repair attempt; unset/other values disable it. Client fields cannot authorize repair.
+- `JOKEHUB_AI_DAILY_LIMIT` — optional, server-only cap on paid AI requests per UTC day, over all users and API-token callers together. Unset means no cap. See [Daily AI cap](#daily-ai-cap).
+
+### Daily AI cap
+
+The per-user rate limits do not bound the total bill. Set `JOKEHUB_AI_DAILY_LIMIT` to a whole number to cap the AI requests the whole app serves per day (`0` stops them all). On Vercel, a changed variable takes effect with the next deployment.
+
+- Counted now: `POST /api/explain-joke` (one model call per request). `POST /api/generate-joke` is not counted yet.
+- Over the cap, the route answers 429 with `Jokehub has reached its AI limit for today. It resets at midnight UTC.`, code `AI_DAILY_LIMIT` and a `Retry-After` header.
+- The count is one Firestore document, `serverUsage/aiDaily` (`{ day, count }`), updated in a transaction, so it holds across server instances. It needs no rules or index deployment: browsers have no access to it.
+- A request counts when its AI work starts, even if that work then fails. Requests refused earlier (sign-in, rate limit, invalid input) do not count.
+- With a cap set, the AI routes answer 500 instead of running uncounted when Firestore is unavailable or the value is not a whole number; the log names the cause.
 
 ## Joke generation
 

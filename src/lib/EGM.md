@@ -37,6 +37,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - `rateLimitKeyFor(request, scope, userId?)` builds a rate-limit key.
   - `resetRateLimits()` clears all counters.
   - Also exports the `RateLimitOptions` type.
+- `aiDailyCap.ts`: `aiDailyCapResponse(headers?)` counts one paid AI request and resolves to `null`, or to the 429 response to return when the app-wide daily cap is reached.
 - `requestBody.ts`: `readJson(request, maxBytes = DEFAULT_MAX_BODY_BYTES)` returns the parsed JSON body, or `undefined` when it is not valid JSON or is larger than `maxBytes` (64 KiB by default). It stops reading at the limit.
 - `userRouteGuard.ts`:
   - `jsonResponse(body, status = 200, headers)` and `errorResponse(status, error, code, headers)` build JSON responses.
@@ -128,6 +129,10 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - Denied requests still increment the count.
   - The first request in a window returns `retryAfterSeconds = Math.ceil(windowMs / 1000)`. Later requests return at least 1.
   - Expired windows are pruned on every call.
+- **Daily AI cap (`aiDailyCapResponse`):**
+  - Off while `JOKEHUB_AI_DAILY_LIMIT` is unset or blank: resolves to `null` without touching Firestore. The variable is read on each call.
+  - Throws when the value is not a whole number, or when Firestore fails: a configured cap is never skipped.
+  - Counts per UTC day, over all callers and server instances. Refused requests are not counted.
 - **Client IP (`clientIpFrom`):** the first hop of `x-forwarded-for`, then `x-real-ip`, then `'unknown'`.
 - **Rate-limit keys (`rateLimitKeyFor`):** `${scope}:user:${userId}` when a user ID is given, otherwise `${scope}:ip:${ip}`.
 - **Response headers:** `jsonResponse` always sets `Cache-Control: no-store`, though caller headers can override it.
@@ -227,6 +232,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - `verifyRequestAuth` calls `adminAuth.verifyIdToken`. This initializes the Admin SDK and may fetch Google public keys over the network.
   - Logs with `console.error` or `console.warn` on configuration problems and verification failures.
 - **`rateLimit.ts`:** keeps a module-level mutable `Map` (`windows`) of counters per process. Nothing is shared across instances. `userRouteGuard.requireUser` changes this state.
+- **`aiDailyCap.ts`:** when a cap is configured, reads and writes `serverUsage/aiDaily` (`{ day, count }`) in an Admin SDK transaction.
 - **`requestBody.ts`:** `readJson` consumes the request body.
 - **`userRouteGuard.ts`:** `internalError` logs `console.error('[taste-api]', { scope, method, code, errorName })`.
 - **`firestoreErrors.ts`:** `warnMissingIndex` calls `console.warn` and includes the Firebase console index URL when one is present; otherwise it includes the full error message.

@@ -18,6 +18,7 @@ Route handler for `POST /api/explain-joke`. It streams an AI explanation of a st
     | `404` | `{ error: 'Joke not found' }` | No document for `jokeId` |
     | `422` | `{ error: 'Joke has no text to explain' }` | Stored `text` is missing or blank |
     | `429` | `{ error }` plus a `Retry-After` header | Rate limit exceeded |
+    | `429` | `{ error, code: 'AI_DAILY_LIMIT' }` plus a `Retry-After` header | Daily AI cap reached |
     | `499` | None | The caller disconnected before the AI call started |
     | `500` | `{ error: 'Failed to get joke explanation.' }` | Any other thrown error; the real error is only logged |
 
@@ -27,6 +28,7 @@ Route handler for `POST /api/explain-joke`. It streams an AI explanation of a st
 - The explained text is always read from Firestore (`jokes/{jokeId}.text`), never taken from the request.
 - There is deliberately no ownership check: any authenticated caller may request an explanation for any joke. The comment in `route.ts` gives the reasons and cites audit §1.3.
 - Callers whose `authResult.via` is not `'api-token'` are rate-limited with `rateLimit(rateLimitKeyFor(request, 'explain-joke', userId), RATE_LIMIT)`. API-token callers are exempt.
+- The daily AI cap (`aiDailyCapResponse`) applies to every caller, API token included. It is checked last, right before the AI call, so refused requests do not count. If the cap cannot be checked, the route answers `500` and makes no AI call.
 - The route checks that the joke exists before it generates or writes anything.
 - The explanation is saved by `saveExplanation`, a transaction that updates the joke only if it still exists and its `text` is still the explained text. A joke deleted mid-stream is not recreated, and an edited joke does not get an explanation of its old text. It is saved only when the trimmed full explanation is non-empty.
 - When the reader disconnects, the flow stream is cancelled and nothing is saved. Cancelling that stream also aborts the model call (`explain-joke-flow.ts`).
@@ -38,7 +40,7 @@ Route handler for `POST /api/explain-joke`. It streams an AI explanation of a st
 - Firestore read: `adminDb.collection('jokes').doc(jokeId).get()`.
 - Firestore transaction: re-reads the joke, then `update({ explanation })` through the Admin SDK, which bypasses security rules.
 - One paid AI call per request: `explainJoke({ jokeText })`.
-- Updates in-memory rate-limit state (`@/lib/rateLimit`).
+- Updates in-memory rate-limit state (`@/lib/rateLimit`) and, when `JOKEHUB_AI_DAILY_LIMIT` is set, the shared count in `serverUsage/aiDaily`.
 - Logs with `console.warn` and `console.error`.
 
 ## Verification

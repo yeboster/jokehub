@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
-  auth: vi.fn(), rate: vi.fn(), explain: vi.fn(), doc: vi.fn(), get: vi.fn(), txGet: vi.fn(), update: vi.fn(),
+  auth: vi.fn(), rate: vi.fn(), explain: vi.fn(), doc: vi.fn(), get: vi.fn(), txGet: vi.fn(), update: vi.fn(), cap: vi.fn(),
 }));
 vi.mock('@/ai/flows/explain-joke-flow', () => ({ explainJoke: mocks.explain }));
 vi.mock('@/lib/auth', () => ({ verifyRequestAuth: mocks.auth }));
 vi.mock('@/lib/rateLimit', () => ({ rateLimit: mocks.rate, rateLimitKeyFor: () => 'key' }));
+vi.mock('@/lib/aiDailyCap', () => ({ aiDailyCapResponse: mocks.cap }));
 vi.mock('@/lib/admin', () => ({
   adminDb: {
     collection: () => ({ doc: mocks.doc }),
@@ -37,6 +38,7 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   mocks.auth.mockResolvedValue({ success: true, userId: 'u1', via: 'id-token' });
   mocks.rate.mockReturnValue({ allowed: true, retryAfterSeconds: 0 });
+  mocks.cap.mockResolvedValue(null);
   mocks.doc.mockReturnValue({ get: mocks.get });
   mocks.get.mockResolvedValue(snapshot('A joke'));
   mocks.txGet.mockResolvedValue(snapshot('A joke'));
@@ -62,6 +64,24 @@ describe('POST /api/explain-joke', () => {
   ])('answers %s without calling the model', async (_name, arrange, status) => {
     arrange();
     expect((await explain()).status).toBe(status);
+    expect(mocks.explain).not.toHaveBeenCalled();
+    // Only requests that reach the model count towards the daily cap.
+    expect(mocks.cap).not.toHaveBeenCalled();
+  });
+
+  it.each(['id-token', 'api-token'])('applies the daily AI cap to %s callers', async via => {
+    mocks.auth.mockResolvedValue({ success: true, userId: 'u1', via });
+    const capped = Response.json({ error: 'cap' }, { status: 429 });
+    mocks.cap.mockResolvedValue(capped);
+    expect(await explain()).toBe(capped);
+    expect(mocks.explain).not.toHaveBeenCalled();
+  });
+
+  it('does not call the model when the cap cannot be checked', async () => {
+    mocks.cap.mockRejectedValue(new Error('SECRET firestore'));
+    const res = await explain();
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Failed to get joke explanation.' });
     expect(mocks.explain).not.toHaveBeenCalled();
   });
 
