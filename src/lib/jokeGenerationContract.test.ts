@@ -51,3 +51,20 @@ describe('jokeGenerationContract', () => {
     expect(mergeUniqueJokeTexts([long], [], 1)).toEqual([long]);
   });
 });
+
+describe('retellings that share the punchline', () => {
+  const lamp = 'Why did the lamp fail its exam? It was not very bright.';
+  it.each([
+    [lamp, 'My lamp failed the exam because it just was not bright.', true],
+    ['The kettle left the band after it lost its steam.', 'My kettle quit the band. It ran out of steam!', true],
+    // Same subject, another punchline.
+    [lamp, 'Why did the lamp fail its exam? It burned out.', false],
+    // Same ending and stock phrasing, another subject.
+    ['Never trust a lamp. It always seems bright.', 'Never trust the morning sun because it always gets bright.', false],
+    // Same ending and one shared subject word.
+    ['My lamp and I finally broke up, the future was bright.', 'A lamp salesman never sleeps, the office stays too bright.', false],
+  ])('%j / %j → %s', (a, b, expected) => {
+    expect(isNearDuplicateJoke(a, b)).toBe(expected);
+    expect(isNearDuplicateJoke(b, a)).toBe(expected);
+  });
+});
