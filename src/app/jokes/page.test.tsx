@@ -153,4 +153,3 @@ it('works when the browser blocks site data', async () => {
     expect(container.querySelector('a')?.getAttribute('href')).toBe('/jokes');
   } finally { Object.defineProperty(window, 'sessionStorage', session); }
 });
-
