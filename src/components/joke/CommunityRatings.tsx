@@ -68,7 +68,7 @@ export default function CommunityRatings({
                                   <span className="text-xs text-muted-foreground">- {format(rating.updatedAt, 'MMM d, yyyy')}</span>
                                 </div>
                                 {rating.comment && (
-                                    <p className="text-sm text-foreground bg-muted/30 p-3 rounded-md whitespace-pre-wrap">{rating.comment}</p>
+                                    <p className="text-sm text-foreground bg-muted/30 p-3 rounded-md whitespace-pre-wrap break-words">{rating.comment}</p>
                                 )}
                                 {index < otherUserRatingsToDisplay.length - 1 && <Separator className="my-4" />}
                             </div>

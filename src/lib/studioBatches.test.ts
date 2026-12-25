@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  STUDIO_BATCH_LIMIT, clearAllStoredBatches, prependBatch, readStoredBatches, recentGeneratedHistory, readStoredDraft, studioBatchesKey, studioDraftKey, writeStoredBatches, writeStoredDraft,
+  STUDIO_BATCH_LIMIT, STUDIO_BATCH_MAX, clearAllStoredBatches, prependBatch, readStoredBatches, recentGeneratedHistory, readStoredDraft, studioBatchesKey, studioDraftKey, writeStoredBatches, writeStoredDraft,
   type StudioBatch,
 } from './studioBatches';
 
@@ -39,8 +39,8 @@ describe('studio batch storage', () => {
   });
 
   it('caps stored batches and swallows write failures', () => {
-    const storage = memoryStorage({ [studioBatchesKey('a')]: JSON.stringify([1, 2, 3, 4, 5, 6, 7].map(n => batch(n))) });
-    expect(readStoredBatches(storage, 'a').map(b => b.id)).toEqual(['b1', 'b2', 'b3', 'b4', 'b5']);
+    const storage = memoryStorage({ [studioBatchesKey('a')]: JSON.stringify(Array.from({ length: STUDIO_BATCH_MAX + 2 }, (_, n) => batch(n))) });
+    expect(readStoredBatches(storage, 'a')).toHaveLength(STUDIO_BATCH_MAX);
     expect(() => writeStoredBatches({ getItem: () => null, setItem: () => { throw new Error('quota'); }, removeItem: () => {} }, 'a', [batch(1)])).not.toThrow();
     expect(() => writeStoredBatches(null, 'a', [batch(1)])).not.toThrow();
   });
@@ -58,11 +58,20 @@ it('clears every account\'s batches and nothing else', () => {
 });
 
 describe('batch list helpers', () => {
-  it('prepends new batches and keeps the newest five', () => {
-    let batches: StudioBatch[] = [];
-    for (let n = 1; n <= 7; n++) batches = prependBatch(batches, batch(n));
+  const saved = (n: number) => ({ ...batch(n), jokes: batch(n).jokes.map(joke => ({ ...joke, status: 'saved' as const })) });
+  const ids = (batches: StudioBatch[]) => batches.map(b => b.id);
+  it('drops the oldest fully saved batches past five, never one with an unsaved joke', () => {
     expect(STUDIO_BATCH_LIMIT).toBe(5);
-    expect(batches.map(b => b.id)).toEqual(['b7', 'b6', 'b5', 'b4', 'b3']);
+    expect(ids(prependBatch([5, 4, 3, 2, 1].map(saved), batch(6)))).toEqual(['b6', 'b5', 'b4', 'b3', 'b2']);
+    expect(ids(prependBatch([5, 4, 3, 2, 1].map(n => batch(n)), batch(6)))).toEqual(['b6', 'b5', 'b4', 'b3', 'b2', 'b1']);
+    const halfSaved = batch(1); halfSaved.jokes[0].status = 'saved'; halfSaved.jokes[1].status = 'saving';
+    expect(ids(prependBatch([batch(5), saved(4), batch(3), saved(2), halfSaved], batch(6)))).toEqual(['b6', 'b5', 'b4', 'b3', 'b1']);
+  });
+  it('stops at a hard maximum', () => {
+    const full = Array.from({ length: STUDIO_BATCH_MAX }, (_, n) => batch(STUDIO_BATCH_MAX - n));
+    const next = prependBatch(full, batch(99));
+    expect(next).toHaveLength(STUDIO_BATCH_MAX);
+    expect(ids(next)).not.toContain('b1');
   });
 
   it('derives newest-first deduplicated history capped to the request limit', () => {

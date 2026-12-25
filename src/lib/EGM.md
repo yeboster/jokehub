@@ -61,16 +61,17 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - Types: `TasteExample` and `TasteProfile`.
   - Functions: `emptyTasteProfile()` and `isEmptyTasteProfile(profile)`.
 - `studioBatches.ts`:
-  - Constant: `STUDIO_BATCH_LIMIT` (`5`). `savesInFlight` is a module-level `Set` of the card ids whose save is still running in this tab.
+  - Constants: `STUDIO_BATCH_LIMIT` (`5`) and `STUDIO_BATCH_MAX` (`20`). Past the limit, `prependBatch` drops the oldest batches whose jokes are all saved. A batch with an unsaved joke goes only past the maximum. `savesInFlight` is a module-level `Set` of the card ids whose save is still running in this tab.
   - Types: `StudioJoke`, `StudioJokeStatus`, `StudioBatch`, and `StorageLike`.
-  - Storage functions: `studioBatchesKey(uid)`, `sessionStorageOrNull()`, `readStoredBatches`, `writeStoredBatches`, `studioDraftKey(uid)`, `readStoredDraft`, `writeStoredDraft`, and `clearAllStoredBatches`.
-  - Other functions: `prependBatch`, `recentGeneratedHistory`, `shortBatchNotice(returned, requested)` (null for a full batch), and `studioId(prefix)`.
+  - Storage functions: `studioBatchesKey(uid)`, `sessionStorageOrNull()`, `readStoredBatches`, `writeStoredBatches`, `studioDraftKey(uid)`, `readStoredDraft`, `writeStoredDraft`, `studioSettingsKey(uid)`, `readStoredSettings` (falls back to `DEFAULT_STUDIO_SETTINGS`), `writeStoredSettings`, and `clearAllStoredBatches`.
+  - Other functions: `prependBatch`, `isBatchListFull` (the next batch would push out unsaved jokes), `restoreBatch` (undo of a removal, newest first), `recentGeneratedHistory`, `shortBatchNotice(returned, requested)` (null for a full batch), and `studioId(prefix)`.
 
 ### Feed filters (URL-derived)
 - `jokeFilters.ts`:
   - `DEFAULT_FILTERS`.
   - `parseFiltersFromParams(params)` and `filtersToSearchParams(filters)` convert between filters and the query string.
   - `filtersEqual(a, b)` and `hasActiveFilters(filters)` compare filter sets.
+  - `stillMatchesFilters(changes, filters)` says whether a joke that matched still does after a change. It checks only the changed fields.
   - `FilterChip`, `activeFilterChips(filters)`, and `nextChipFocusKey(chips, removedKey)` support the removable filter chips.
 - `ratingBuckets.ts`:
   - Constants: `ANY_RATING` (`-1`) and `UNRATED` (`0`).
@@ -82,14 +83,15 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 ### UI copy, accessibility, and navigation helpers
 - `feedAnnounce.ts`: `FeedCountSnapshot`, `FeedSnapshot`, `describeFeedAppend`, `describeFeedStatus`, and `describeFeedTally`.
 - `feedEmptyState.ts`: `FeedEmptyCopy`, `FeedEmptyInput`, `describeEmptyFeed`, and `emptyFeedAnnouncement`.
-- `feedReturn.ts`: `FEED_PATH` (`'/jokes'`), `StorageLike`, `rememberFeedUrl(storage, url)`, and `readFeedUrl(storage)`.
+- `feedReturn.ts`: `FEED_PATH` (`'/jokes'`), `StorageLike`, `rememberFeedUrl(storage, url)`, `readFeedUrl(storage)`, `rememberFeedPosition(url, top)`, `requestFeedPosition(url)`, and `takeFeedPosition(url)`.
+- `browserStorage.ts`: `sessionStorageOrNull()`, which returns null where the browser blocks site data. `studioBatches.ts` re-exports it.
 - `authRedirect.ts`: `DEFAULT_AUTH_REDIRECT` (`'/jokes'`) and `safeRedirectPath(value: string | null): string`.
 - `jokeStatus.ts`: `JOKE_NOT_FOUND_TITLE`, `JOKE_NOT_FOUND_HINT`, `JokeLoadResult`, and `describeJokeLoadResult`.
 - `motion.ts`: `STAGGER_STEP_MS` (`40`), `MAX_STAGGERED_ITEMS` (`12`), `entranceDelayMs(index)`, `StaggerBatch`, and `nextStaggerBatch(previous, firstId, count)`.
 - `starRating.ts`: `ratingFromKey(key, current, maxStars)` and `tabbableStarIndex(rating, maxStars)`.
 - `share.ts`: `ClipboardLike`, `jokeShareUrl(origin, jokeId)`, and `copyToClipboard(text, clipboard?)`.
 - `siteUrl.ts`: `DEV_SITE_URL` (`'http://localhost:9002'`), `SiteUrlEnv`, `resolveSiteUrl(env)`, and `SITE_URL`.
-- `csv.ts`: `parseCSVLine(line)`.
+- `csv.ts`: `parseCSV(text)`, which returns `CSVRow[]` (`values`, `lineNumber`).
 - `csvReport.ts`: `SkippedRow`, `MAX_REPORTED_ROWS` (`10`), `describeSkippedRows`, `ImportSummary`, and `summarizeImport(importedCount, skipped)`.
 
 ## Invariants
@@ -217,7 +219,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 - **Site URL (`resolveSiteUrl`):**
   - Order: `NEXT_PUBLIC_SITE_URL`, then `VERCEL_PROJECT_PRODUCTION_URL`, then `VERCEL_URL`, then `DEV_SITE_URL`.
   - It prepends `https://` when no scheme is present, strips trailing slashes, and skips candidates that are empty or not valid URLs.
-- **CSV parsing:** `parseCSVLine` handles `""` escapes and tolerates unterminated quotes. Quoted fields cannot contain newlines.
+- **CSV parsing:** `parseCSV` handles `""` escapes, line breaks inside quoted fields, and any line ending. It drops blank lines; `lineNumber` is the first line of the row in the file. A quote inside an unquoted field is plain text. A quoted field runs over a line break only if its closing quote ends the field, so a stray quote damages one row, not the rest of the file.
 - **CSV report:**
   - `describeSkippedRows` names at most 10 row numbers, then adds "and N more", and de-duplicates the reasons.
   - `summarizeImport` returns one of four title and description outcomes.
@@ -238,10 +240,10 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 - **`userRouteGuard.ts`:** `internalError` logs `console.error('[taste-api]', { scope, method, code, errorName })`.
 - **`firestoreErrors.ts`:** `warnMissingIndex` calls `console.warn` and includes the Firebase console index URL when one is present; otherwise it includes the full error message.
 - **`siteUrl.ts`:** `SITE_URL` reads `NEXT_PUBLIC_SITE_URL`, `VERCEL_PROJECT_PRODUCTION_URL`, and `VERCEL_URL` once at import, using static `process.env` member access.
-- **`feedReturn.ts`:** reads and writes the `jokehub:last-feed-url` key on a storage object the caller passes in.
+- **`feedReturn.ts`:** reads and writes the `jokehub:last-feed-url` key on a storage object the caller passes in. The scroll position and the request to reopen there are module state, so a reload forgets them; `takeFeedPosition` clears the request.
+- **`browserStorage.ts`:** accesses `window.sessionStorage`.
 - **`studioBatches.ts`:**
-  - `sessionStorageOrNull` accesses `window.sessionStorage`.
-  - Batches are read and written under `jokehub:studio-batches:<uid>`, and the form draft under `jokehub:studio-draft:<uid>`.
+  - Batches are read and written under `jokehub:studio-batches:<uid>`, the form draft under `jokehub:studio-draft:<uid>`, and the assistant's settings under `jokehub:studio-settings:<uid>`.
   - `studioId` increments a module-level counter and reads `Date.now()` and `Math.random()`.
 - **`share.ts`:** `copyToClipboard` calls `writeText` on the clipboard object passed in.
 - **`generationProgress.ts`:** `readGenerationStream` consumes the given `ReadableStream`, calls `onFrame` for each frame, and cancels the reader in `finally`.

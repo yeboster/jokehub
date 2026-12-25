@@ -48,6 +48,8 @@ export function useGenerationFeedback(user: TokenSource) {
   const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   const mounted = useRef(true);
   const loadSequence = useRef(0);
+  // Counts saved changes: a list requested before one may not include it.
+  const changes = useRef(0);
   const auth = useRef(user);
 
   useLayoutEffect(() => {
@@ -62,9 +64,14 @@ export function useGenerationFeedback(user: TokenSource) {
   const fetchList = useCallback(async () => {
     const id = ++loadSequence.current;
     try {
-      const { feedback, counts } = await tasteService.listFeedback(auth.current);
-      if (!mounted.current || id !== loadSequence.current) return;
-      setState({ items: feedback, counts });
+      let seen: number;
+      let page: Awaited<ReturnType<typeof tasteService.listFeedback>>;
+      do {
+        seen = changes.current;
+        page = await tasteService.listFeedback(auth.current);
+        if (!mounted.current || id !== loadSequence.current) return;
+      } while (seen !== changes.current);
+      setState({ items: page.feedback, counts: page.counts });
       setStatus('ready');
     } catch (error) {
       if (!mounted.current || id !== loadSequence.current) return;
@@ -83,6 +90,7 @@ export function useGenerationFeedback(user: TokenSource) {
   /** Sends one upsert; throws on failure so the caller can roll back. */
   const record = useCallback(async (input: FeedbackUpsertInput) => {
     const result = await tasteService.setFeedback(auth.current, input);
+    changes.current++;
     if (mounted.current) setState(previous => applyRecord(previous, input.jokeText, result));
     return result;
   }, []);

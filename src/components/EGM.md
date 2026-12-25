@@ -49,6 +49,7 @@ This directory holds the app's feature components: the add-joke form, a category
   - The trigger is disabled while categories load and has `role="combobox"` with `aria-expanded`.
   - The search resets to the committed value each time the popover opens. [CategoryCombobox.tsx]
 - CSV parsing:
+  - Rows come from `parseCSV` (`@/lib/csv`), so quoted jokes may span lines. Line breaks in a category or source become spaces.
   - A header row and at least one data row are required.
   - The `text` and `category` columns are required. `funnyrate` and `source` are optional; header names are trimmed and lowercased.
   - A row is skipped, with its line number and reason, when its text or category is empty or its source is longer than `MAX_SOURCE_LENGTH = 100`.
@@ -78,7 +79,7 @@ This directory holds the app's feature components: the add-joke form, a category
 - `useAuth` (`@/contexts/AuthContext`) is used by `AddJokeForm`, `CSVImport`, `JokeListItem` and `Navbar`. `Navbar` calls `signOutUser` [add-joke-form.tsx, csv-import.tsx, joke-list-item.tsx, navbar.tsx].
 - `AddJokeForm` reads `loadingCategories` from `useJokes` (`@/contexts/JokeContext`). It does not call `addJoke` [add-joke-form.tsx].
 - `CategoryCombobox` reads `categoryNames` and `loadingCategories` from `useUserCategories` (`@/hooks/useUserCategories`) [CategoryCombobox.tsx].
-- `CSVImport` reads the file with `FileReader.readAsText`, parses it with `parseCSVLine` (`@/lib/csv`) and `summarizeImport` (`@/lib/csvReport`), shows toasts through `useToast` (`@/hooks/use-toast`), and logs `console.warn` for skipped rows [csv-import.tsx].
+- `CSVImport` reads the file with `FileReader.readAsText`, parses it with `parseCSV` (`@/lib/csv`) and `summarizeImport` (`@/lib/csvReport`), shows toasts through `useToast` (`@/hooks/use-toast`), and logs `console.warn` for skipped rows [csv-import.tsx].
 - `ThemeToggle` calls `setTheme('light' | 'dark' | 'system')` from `next-themes` [theme-toggle.tsx].
 - `RouteFocus` moves DOM focus to `#main-content` [RouteFocus.tsx].
 - `AddJokeForm`, `CSVImport`, `JokeList` and `StarRating` call their callback props. The parents perform persistence.

@@ -1,7 +1,7 @@
 
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown, Loader2, PlusCircle, RotateCcw, Search, X as XIcon } from 'lucide-react';
 
@@ -11,7 +11,8 @@ import { useJokeFilters } from '@/hooks/useJokeFilters';
 import type { FilterParams } from '@/services/jokeService';
 import { describeFeedStatus, describeFeedTally, type FeedSnapshot } from '@/lib/feedAnnounce';
 import { describeEmptyFeed, emptyFeedAnnouncement } from '@/lib/feedEmptyState';
-import { FEED_PATH, rememberFeedUrl } from '@/lib/feedReturn';
+import { sessionStorageOrNull } from '@/lib/browserStorage';
+import { FEED_PATH, rememberFeedPosition, rememberFeedUrl, takeFeedPosition } from '@/lib/feedReturn';
 import { activeFilterChips, filtersEqual, filtersToSearchParams, hasActiveFilters, nextChipFocusKey } from '@/lib/jokeFilters';
 import Header from '@/components/header';
 import JokeFilterDialog from '@/components/jokes/JokeFilterDialog';
@@ -66,12 +67,19 @@ function JokesPageComponent() {
     loadedFilters,
     jokesError,
     loadJokesWithFilters,
+    resumeJokes,
     loadMoreFilteredJokes,
     hasMoreJokes,
     loadingInitialJokes,
     loadingMoreJokes,
   } = useJokes();
   const { filters, applyFilters, clearFilters } = useJokeFilters();
+
+  // Built from the canonical serialization rather than from `location`, so it
+  // never carries a stray param the feed does not read. The key also names the
+  // result set in the status region below.
+  const feedKey = useMemo(() => filtersToSearchParams(filters).toString(), [filters]);
+  const feedUrl = feedKey ? `${FEED_PATH}?${feedKey}` : FEED_PATH;
 
   // This page owns its fetch — the provider no longer loads jokes on its own.
   // `filters` is derived from the URL, so a deep link arrives with its filters
@@ -83,22 +91,30 @@ function JokesPageComponent() {
   // The guard compares by value rather than trusting the identity of `filters`
   // or of `loadJokesWithFilters`: a `useMemo` result is a cache hint, not a
   // stability guarantee, so identity alone could refire the effect and throw
-  // away a page the user had already loaded more of.
-  const fetchedFiltersRef = useRef<FilterParams | null>(null);
+  // away a page the user had already loaded more of. A personal list also
+  // depends on whose it is.
+  //
+  // On the way back from a joke the provider still holds the list, with every
+  // page loaded: keep it, and reopen where the user left. This runs after the
+  // router's own scroll to the top, which is a layout effect.
+  const uid = user?.uid;
+  const fetchedRef = useRef<{ filters: FilterParams; uid?: string } | null>(null);
   useEffect(() => {
     if (authLoading) return;
-    if (fetchedFiltersRef.current && filtersEqual(fetchedFiltersRef.current, filters)) return;
-    fetchedFiltersRef.current = filters;
-    loadJokesWithFilters(filters);
-  }, [authLoading, filters, loadJokesWithFilters]);
+    const fetched = fetchedRef.current;
+    if (fetched && filtersEqual(fetched.filters, filters) && (filters.scope !== 'user' || fetched.uid === uid)) return;
+    fetchedRef.current = { filters, uid };
+    const position = takeFeedPosition(feedUrl);
+    if (!resumeJokes(filters)) loadJokesWithFilters(filters);
+    else if (position !== null) window.scrollTo({ top: position, behavior: 'instant' });
+  }, [authLoading, filters, feedUrl, uid, loadJokesWithFilters, resumeJokes]);
 
-  // Recorded from the canonical serialization rather than from `location`, so
-  // it is the same string the feed would build for these filters — and so it
-  // never carries a stray param the feed does not read.
   useEffect(() => {
-    const query = filtersToSearchParams(filters).toString();
-    rememberFeedUrl(window.sessionStorage, query ? `${FEED_PATH}?${query}` : FEED_PATH);
-  }, [filters]);
+    rememberFeedUrl(sessionStorageOrNull(), feedUrl);
+  }, [feedUrl]);
+
+  // Layout cleanup: it runs before the page's nodes go and the window shrinks.
+  useLayoutEffect(() => () => rememberFeedPosition(feedUrl, window.scrollY), [feedUrl]);
 
   const jokesToDisplay = useMemo(() => jokes ?? [], [jokes]);
 
@@ -139,9 +155,6 @@ function JokesPageComponent() {
   // headline alone left every hint this app writes unannounced.
   const emptyAnnouncement = useMemo(() => emptyFeedAnnouncement(emptyCopy), [emptyCopy]);
 
-  // The feed's own serialization, so the key is exactly the one the URL would
-  // carry — the same string `rememberFeedUrl` records above.
-  const feedKey = useMemo(() => filtersToSearchParams(filters).toString(), [filters]);
   const [feedStatus, setFeedStatus] = useState('');
   const feedSnapshotRef = useRef<FeedSnapshot | null>(null);
 

@@ -90,6 +90,39 @@ describe('taste panel', () => {
     expect(mocks.reset).toHaveBeenCalledTimes(1);
   });
 
+  it('claims no counts and offers no list while feedback loads or after it failed', async () => {
+    let fail!: (reason: unknown) => void;
+    mocks.taste.listFeedback.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    await settle(() => root.render(<Harness />));
+    expect(container.textContent).toContain('Loading your feedback…');
+    for (const step of [() => {}, () => fail(new Error('down'))]) {
+      await settle(step);
+      expect(container.textContent).not.toMatch(/\b0\b|Learning from|No feedback yet/);
+      expect(button('Your feedback', container).disabled).toBe(true);
+    }
+    const retry = button('Retry loading feedback', container);
+    retry.focus();
+    await settle(() => retry.click());
+    expect(container.contains(document.activeElement)).toBe(true);
+    expect(button('Your feedback (3)', container).disabled).toBe(false);
+  });
+
+  it('keeps a vote recorded while the list was loading', async () => {
+    const early = record('Early vote', { vote: 'up' });
+    let load!: (value: unknown) => void;
+    mocks.taste.listFeedback.mockReturnValueOnce(new Promise(resolve => { load = resolve; }))
+      .mockResolvedValueOnce({ feedback: [early, liked], counts: { liked: 2, disliked: 0 } });
+    mocks.taste.setFeedback.mockResolvedValueOnce(early);
+    let api!: ReturnType<typeof useGenerationFeedback>;
+    const keep = (value: typeof api) => { api = value; };
+    function Voter({ onApi }: { onApi: typeof keep }) { const value = useGenerationFeedback(user); onApi(value); return <TastePanel feedback={value} onRemoved={mocks.removed} onReset={mocks.reset} />; }
+    await settle(() => root.render(<Voter onApi={keep} />));
+    await settle(() => { void api.record({ jokeText: 'Early vote', vote: 'up' }); });
+    await settle(() => load({ feedback: [liked], counts: { liked: 1, disliked: 0 } }));
+    expect(container.textContent).toContain('Learning from 2 likes and 0 dislikes.');
+    expect(button('Your feedback (2)', container)).toBeTruthy();
+  });
+
   it('shows a retry when feedback fails to load', async () => {
     mocks.taste.listFeedback.mockRejectedValueOnce(new Error('down'));
     await settle(() => root.render(<Harness />));

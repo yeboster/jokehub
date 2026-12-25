@@ -21,7 +21,7 @@ tests elsewhere (for example
 - `useJokeFilters.ts`: `useJokeFilters(): UseJokeFiltersResult` returns `{ filters: FilterParams, applyFilters(next), clearFilters() }`. Also exports the `UseJokeFiltersResult` interface.
 - `useUserCategories.ts`: `useUserCategories(): UseUserCategoriesResult` returns `{ categoryNames: string[], loadingCategories: boolean }`. Also exports the `UseUserCategoriesResult` interface.
 - `useRememberedModel.ts`: `useRememberedModel(): [GeminiModel, (value: string) => void]` and the constant `STUDIO_MODEL_KEY = 'jokehub:studio-model-v2'`.
-- `useStudioBatches.ts`: `useStudioBatches(uid)` returns `{ batches, addBatch, updateJoke, updateJokes, findJoke }`.
+- `useStudioBatches.ts`: `useStudioBatches(uid)` returns `{ batches, addBatch, removeBatch, restoreBatch, updateJoke, updateJokes, findJoke }`.
 - `useJokeGeneration.ts`: `useJokeGeneration(user, onGenerated)` returns `{ generate, cancel, cancelled, isGenerating, progressStage, progressModel, requestId, error, elapsedSeconds }`. Also exports the `GenerationRequest` type.
 - `useGenerationFeedback.ts`: `useGenerationFeedback(user: TokenSource)` returns `{ feedback, counts, status, resetting, removing, load, record, remove, reset }`. Also exports the `LoadStatus` (`'loading' | 'ready' | 'error'`) and `GenerationFeedbackApi` types.
 - `useJokeSamples.ts`: `useJokeSamples(user: TokenSource & { uid })` returns `{ samples, status, pending, importing, load, add, setActive, remove, importFiveStar, hasSample, isAdding }`. Also exports the `AddSampleOutcome` (`'created' | 'existing' | 'limit' | 'error'`), `ImportReport`, and `JokeSamplesApi` types.
@@ -38,6 +38,7 @@ tests elsewhere (for example
 - `useJokeGeneration`: `cancel()` aborts the running request without a toast or an error and sets `cancelled` until the next `generate`. Its late results are ignored.
 - `useJokeGeneration`: the response must pass `GenerationResultSchema.safeParse`; otherwise the hook raises an error.
 - `useGenerationFeedback`: a `loadSequence` counter discards list responses that are out of date. `applyRecord` replaces the record matched by id or by `normalizeJokeKey(jokeText)` and keeps `liked`/`disliked` counts at 0 or above. In `isLiked`, a joke counts as liked when `vote === 'up'`, or when it is saved and the vote is not `'down'`.
+- `useGenerationFeedback` and `useJokeSamples` ask for their list again when a vote or a new sample was saved while it loaded.
 - `useGenerationFeedback`: `record` throws when the request fails, so the caller can roll back.
 - `useGenerationFeedback` and `useJokeSamples` request their list automatically on mount (`useEffect(() => { void fetchList(); }, [fetchList])`).
 - `useJokeSamples`: `add` refuses a new sample when `TASTE_LIMITS.maxSamples` is reached. It also handles server limit errors (`code === 'SAMPLE_LIMIT'`, `status === 409`, or a message containing `SAMPLE_LIMIT`). A ref-based set of keys prevents adding the same normalized text twice at once.

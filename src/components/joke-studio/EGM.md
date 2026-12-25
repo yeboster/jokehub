@@ -18,7 +18,7 @@ Every component file has `"use client"`.
 - `GeneratedBatch.tsx`:
   - `modelLabel(model)` returns `GEMINI_MODEL_LABELS[model]` when `isGeminiModel(model)` is true, and `model` otherwise.
   - Type `CardHandlers`: `onSave`, `onEdit(batch, joke)`, `onVote(joke, vote)`, `onReason(joke, reason)`, `onAddSample`, `inSamples(text)`, `addingSample(text)`, `editLocked`.
-  - Default `GeneratedBatch`: props `CardHandlers & { batch: StudioBatch; expanded: boolean; onToggle; onGenerateMissing(batch, count); isGenerating }`.
+  - Default `GeneratedBatch`: props `CardHandlers & { batch: StudioBatch; expanded: boolean; onToggle; onGenerateMissing(batch, count); isGenerating; onRemove }`.
 - `GeneratedJokeCard.tsx`: default `GeneratedJokeCard`. Props: `joke: StudioJoke`, `position`, `inSamples`, `addingSample`, `editLocked`, `onSave`, `onEdit`, `onVote`, `onReason`, `onAddSample`.
 - `GenerationControls.tsx`:
   - `STUDIO_COUNTS = [3, 5] as const` and type `StudioCount`.
@@ -31,6 +31,7 @@ Every component file has `"use client"`.
 - Batch toggle:
   - The toggle has `aria-expanded={expanded}` and `aria-controls` set to `${batch.id}-jokes`.
   - A collapsed body stays mounted, with `hidden={!expanded}`.
+  - "Remove batch" sits under the jokes and is disabled while one of them is being saved.
   - When `batch.jokes.length < batch.requestedCount`, the header reads "N of M jokes", and the body shows `shortBatchNotice` with a "Generate N more" button that calls `onGenerateMissing` with the missing count (disabled while `isGenerating`). [GeneratedBatch.tsx]
 - Card buttons:
   - Each thumbs button has an `aria-pressed` value that matches `joke.vote`.
@@ -61,7 +62,8 @@ Every component file has `"use client"`.
   - Reset requires confirmation in an `AlertDialog`, and `onReset` is called only when `await api.reset()` returns a truthy value.
   - `onRemoved` is called only when `await api.remove(item)` returns a truthy value.
   - The remove button is disabled while `api.removing.has(item.id)`. [TastePanel.tsx]
-- Load errors: in both panels they render in a `role="alert"` box with a retry button [SamplesPanel.tsx, TastePanel.tsx].
+- Counts and lists in both panels show only when `status === 'ready'`, so a loading or failed list never reads as empty. The feedback list toggle is disabled until then.
+- Load errors: in both panels they render in a `role="alert"` box with a retry button, which moves focus to the panel [SamplesPanel.tsx, TastePanel.tsx].
 
 ## Side Effects
 

@@ -196,18 +196,47 @@ describe('recent generation memory', () => {
 });
 
 describe('batches', () => {
-  it('prepends batches, keeps five, collapses older ones and shows the producing model', async () => {
+  it('prepends batches, collapses older ones and shows the producing model', async () => {
     await render();
     for (let n = 1; n <= 6; n++) { mocks.fetch.mockResolvedValueOnce(response(batch(n))); await generate(); }
     const toggles = [...container.querySelectorAll('button[aria-expanded][aria-controls^="batch-"]')];
-    expect(toggles).toHaveLength(5);
-    expect(toggles.map(t => t.getAttribute('aria-expanded'))).toEqual(['true', 'false', 'false', 'false', 'false']);
+    expect(toggles.map(t => t.getAttribute('aria-expanded'))).toEqual(['true', 'false', 'false', 'false', 'false', 'false']);
     expect(container.querySelector('li[data-studio-joke]')?.textContent).toContain('batch 6 joke 0');
-    expect(container.textContent).not.toContain('batch 1 joke 0');
+    expect(card('batch 1 joke 0')).toBeTruthy();
     expect(container.textContent).toContain('Gemini 3.5 Flash-Lite');
     await settle(() => (toggles[1] as HTMLButtonElement).click());
     expect(card('batch 5 joke 0')).toBeTruthy();
     expect(toggles[1].getAttribute('aria-expanded')).toBe('true');
+  });
+  const section = (text: string) => card(text).closest('[data-batch-id]') as HTMLElement;
+  it('removes a batch on request, moves focus on and can undo it', async () => {
+    await render(); await generate();
+    mocks.fetch.mockResolvedValueOnce(response(batch(2))); await generate();
+    const remove = button('Remove batch', section('batch 1 joke 0'));
+    await settle(() => remove.click());
+    expect(container.textContent).not.toContain('batch 1 joke 0');
+    expect(document.activeElement).toBe(section('batch 2 joke 0').querySelector('button'));
+    const undo = mocks.toast.mock.calls.at(-1)![0];
+    expect(undo.title).toBe('Batch removed');
+    await settle(() => button('Remove batch', section('batch 2 joke 0')).click());
+    expect(document.activeElement).toBe(button('Generate'));
+    await settle(() => undo.action.props.onClick());
+    await settle(() => mocks.toast.mock.calls.at(-1)![0].action.props.onClick());
+    expect([...container.querySelectorAll('li[data-studio-joke]')].map(el => el.textContent?.match(/batch \d/)?.[0]).filter((v, i, all) => all.indexOf(v) === i)).toEqual(['batch 2', 'batch 1']);
+  });
+  it('does not remove a batch while one of its jokes is being saved', async () => {
+    mocks.add.mockReturnValueOnce(new Promise(() => {}));
+    await render(); await generate();
+    await settle(() => button('Save', card('batch 1 joke 0')).click());
+    expect(button('Remove batch').disabled).toBe(true);
+  });
+  it('warns before a batch with unsaved jokes would be replaced', async () => {
+    const stored = (n: number) => ({ id: `batch-${n}`, createdAt: new Date(2026, 10, 7, 10, 60 - n).toISOString(), topicHint: '', mode: 'original', model: MODEL, requestId: null, requestedCount: 1, jokes: [{ id: `joke-${n}`, jokeText: `stored ${n}`, category: 'Work', status: 'idle', vote: null }] });
+    sessionStorage.setItem('jokehub:studio-batches:a', JSON.stringify(Array.from({ length: 20 }, (_, n) => stored(n + 1))));
+    await render();
+    expect(container.textContent).toContain('The next one replaces the oldest');
+    await settle(() => button('Remove batch', section('stored 20')).click());
+    expect(container.textContent).not.toContain('The next one replaces the oldest');
   });
   it('shows a partial batch notice', async () => {
     mocks.fetch.mockResolvedValueOnce(response(batch(1, 2, { requestedCount: 5 })));
@@ -783,5 +812,29 @@ describe('unsaved form text', () => {
     await settle(() => finish(pending));
     await render();
     expect(draft()).toBe(expected);
+  });
+});
+
+describe('generation settings', () => {
+  const topicField = () => container.querySelector('#ai-topic-hint-page') as HTMLInputElement;
+  const radio = (value: string) => container.querySelector<HTMLButtonElement>(`[role="radio"][value="${value}"]`)!;
+  const leave = async () => { await settle(() => root.unmount()); root = createRoot(container); };
+  it('come back after a visit to a saved joke, per user, and sign-out drops them', async () => {
+    await render();
+    await settle(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(topicField(), 'cats'); topicField().dispatchEvent(new Event('input', { bubbles: true })); });
+    await settle(() => radio('classic').click());
+    await settle(() => radio('5').click());
+    await settle(() => (container.querySelector('#use-taste-profile') as HTMLButtonElement).click());
+    await leave(); await render(); await generate();
+    expect(bodies()[0]).toMatchObject({ topicHint: 'cats', mode: 'classic', count: 5, temperature: 0.8, useTasteProfile: false });
+    mocks.auth.user = user('b'); await render();
+    expect(topicField().value).toBe('');
+    mocks.auth.user = null; await render();
+    expect(Object.keys(sessionStorage)).toEqual([]);
+  });
+  it.each(['{oops', '{"topicHint":"cats","mode":"classic","count":500,"temperature":0.8,"useTasteProfile":true}'])('fall back to the defaults when stored as %s', async stored => {
+    sessionStorage.setItem('jokehub:studio-settings:a', stored);
+    await render(); await generate();
+    expect(bodies()[0]).toMatchObject({ topicHint: '', mode: 'original', count: 3 });
   });
 });

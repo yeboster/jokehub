@@ -38,6 +38,8 @@ export function useJokeSamples(user: TokenSource & { uid: string }) {
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [importing, setImporting] = useState(false);
   const mounted = useRef(true);
+  // Counts saved changes: a list requested before one may not include it.
+  const changes = useRef(0);
   const latest = useRef(samples);
   const auth = useRef(user);
   useLayoutEffect(() => {
@@ -55,8 +57,13 @@ export function useJokeSamples(user: TokenSource & { uid: string }) {
 
   const fetchList = useCallback(async () => {
     try {
-      const loaded = await tasteService.listSamples(auth.current);
-      if (!mounted.current) return;
+      let seen: number;
+      let loaded: JokeSample[];
+      do {
+        seen = changes.current;
+        loaded = await tasteService.listSamples(auth.current);
+        if (!mounted.current) return;
+      } while (seen !== changes.current);
       setSamples(loaded);
       setStatus('ready');
     } catch (error) {
@@ -96,6 +103,7 @@ export function useJokeSamples(user: TokenSource & { uid: string }) {
     try {
       const trimmedNote = note?.trim();
       const { sample, created } = await tasteService.createSample(auth.current, { text, ...(trimmedNote ? { note: trimmedNote } : {}) });
+      changes.current++;
       if (!mounted.current) return created ? 'created' : 'existing';
       setSamples(previous => upsert(previous, sample));
       toast(created

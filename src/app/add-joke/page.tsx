@@ -12,7 +12,7 @@ import { useJokes } from '@/contexts/JokeContext';
 import Header from '@/components/header';
 import AddJokeForm, { type JokeFormDraft, type JokeFormPrefill, type JokeFormValues } from '@/components/add-joke-form';
 import PageLoading from '@/components/PageLoading';
-import GenerationControls, { type StudioCount } from '@/components/joke-studio/GenerationControls';
+import GenerationControls from '@/components/joke-studio/GenerationControls';
 import GeneratedBatch, { modelLabel } from '@/components/joke-studio/GeneratedBatch';
 import SamplesPanel from '@/components/joke-studio/SamplesPanel';
 import TastePanel from '@/components/joke-studio/TastePanel';
@@ -28,7 +28,7 @@ import { useRememberedModel } from '@/hooks/useRememberedModel';
 import { useStudioBatches } from '@/hooks/useStudioBatches';
 import { normalizeJokeKey, type JokeMode } from '@/lib/jokeGenerationContract';
 import { GENERATION_STAGE_LABELS } from '@/lib/generationProgress';
-import { clearAllStoredBatches, readStoredDraft, recentGeneratedHistory, savesInFlight, sessionStorageOrNull, studioDraftKey, studioId, writeStoredDraft, type StudioBatch, type StudioJoke } from '@/lib/studioBatches';
+import { clearAllStoredBatches, isBatchListFull, readStoredDraft, readStoredSettings, recentGeneratedHistory, savesInFlight, sessionStorageOrNull, studioDraftKey, studioId, writeStoredDraft, writeStoredSettings, type StudioBatch, type StudioJoke, type StudioSettings } from '@/lib/studioBatches';
 import type { FeedbackUpsertInput, FeedbackVote } from '@/lib/tasteProfile';
 
 const AI_SOURCE = 'AI Assistant';
@@ -45,7 +45,7 @@ function batchContext(batch: Pick<StudioBatch, 'mode' | 'model' | 'topicHint' | 
 
 export default function AddJokePage() {
   const { user, loading } = useAuth();
-  // Signing out on this page drops the batches and form draft kept in this tab.
+  // Signing out on this page drops the batches, form draft and settings kept in this tab.
   const signedIn = useRef(false);
   useEffect(() => {
     if (user) signedIn.current = true;
@@ -115,16 +115,16 @@ function JokeStudio({ user }: { user: User }) {
   const { toast } = useToast();
 
   const [model, chooseModel] = useRememberedModel();
-  const [temperature, setTemperature] = useState(0.8);
-  const [topicHint, setTopicHint] = useState('');
-  const [mode, setMode] = useState<JokeMode>('original');
-  const [count, setCount] = useState<StudioCount>(3);
-  const [useTasteProfile, setUseTasteProfile] = useState(true);
+  // Kept for the tab: a visit to a saved joke must not reset the next batch.
+  const [settings, setSettings] = useState(() => readStoredSettings(sessionStorageOrNull(), user.uid));
+  useEffect(() => { writeStoredSettings(sessionStorageOrNull(), user.uid, settings); }, [user.uid, settings]);
+  const changeSettings = (change: Partial<StudioSettings>) => setSettings(previous => ({ ...previous, ...change }));
+  const { temperature, topicHint, mode, count, useTasteProfile } = settings;
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [prefill, setPrefill] = useState<JokeFormPrefill | null>(null);
   const [formSaving, setFormSaving] = useState(false);
 
-  const { batches, addBatch, updateJoke, updateJokes, findJoke } = useStudioBatches(user.uid);
+  const { batches, addBatch, removeBatch, restoreBatch, updateJoke, updateJokes, findJoke } = useStudioBatches(user.uid);
   const [restoredDraft] = useState(() => readStoredDraft(sessionStorageOrNull(), user.uid));
   // A restored draft keeps its card, unless that card was saved or dropped meanwhile.
   const [editing, setEditing] = useState<EditLink | null>(() => {
@@ -324,6 +324,23 @@ function JokeStudio({ user }: { user: User }) {
 
   const stopEditing = () => { editLink.current = null; setEditing(null); };
 
+  const handleRemoveBatch = (batch: StudioBatch) => {
+    const index = batches.indexOf(batch);
+    const neighbour = batches[index + 1] ?? batches[index - 1];
+    // The form keeps its text, but its card is going away.
+    if (batch.jokes.some(joke => joke.id === editLink.current?.jokeId)) stopEditing();
+    // The pressed button goes with the batch; focus moves to the next one.
+    const toggle = neighbour && document.querySelector<HTMLElement>(`[data-batch-id="${neighbour.id}"] button`);
+    (toggle ?? generateButton.current)?.focus();
+    removeBatch(batch.id);
+    toast({
+      title: 'Batch removed',
+      description: 'Saved jokes stay in your collection.',
+      duration: 10_000,
+      action: <ToastAction altText="Put the batch back" onClick={() => restoreBatch(batch)}>Undo</ToastAction>,
+    });
+  };
+
   /** The form that would report its reset is gone; drop the draft unless a newer one replaced it. */
   const forgetSavedDraft = (text: string) => {
     savesInFlight.delete(studioDraftKey(user.uid));
@@ -405,8 +422,9 @@ function JokeStudio({ user }: { user: User }) {
         <Header title="Craft a New Joke" />
         {/* One column on a phone, in DOM order: the samples and feedback lists
             can run to dozens of items, so they come after the assistant. On
-            large screens they sit under the form, beside the assistant. */}
-        <div className="grid gap-8 lg:grid-cols-3 lg:grid-rows-[auto_1fr] lg:gap-y-6 max-w-6xl mx-auto">
+            large screens they sit under the form, beside the assistant.
+            `grid-cols-1` lets the column be narrower than a long word. */}
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-3 lg:grid-rows-[auto_1fr] lg:gap-y-6 max-w-6xl mx-auto">
 
           {/* Left column, top: the form */}
           <div className="flex flex-col gap-6">
@@ -446,11 +464,11 @@ function JokeStudio({ user }: { user: User }) {
               <CardContent className="space-y-6">
                 <GenerationControls
                   model={model} onModelChange={chooseModel}
-                  temperature={temperature} onTemperatureChange={setTemperature}
-                  topicHint={topicHint} onTopicHintChange={setTopicHint}
-                  mode={mode} onModeChange={setMode}
-                  count={count} onCountChange={setCount}
-                  useTasteProfile={useTasteProfile} onUseTasteProfileChange={setUseTasteProfile}
+                  temperature={temperature} onTemperatureChange={value => changeSettings({ temperature: value })}
+                  topicHint={topicHint} onTopicHintChange={value => changeSettings({ topicHint: value })}
+                  mode={mode} onModeChange={value => changeSettings({ mode: value })}
+                  count={count} onCountChange={value => changeSettings({ count: value })}
+                  useTasteProfile={useTasteProfile} onUseTasteProfileChange={value => changeSettings({ useTasteProfile: value })}
                   isGenerating={isGenerating} onGenerate={handleGenerate} onCancel={generation.cancel}
                   generateButtonRef={generateButton}
                 />
@@ -496,7 +514,10 @@ function JokeStudio({ user }: { user: User }) {
                     <Separator />
                     <div className="space-y-3">
                       <h3 className="text-lg font-semibold">Your batches</h3>
-                      <p className="text-sm text-muted-foreground">Save every joke you like. The last {batches.length === 1 ? 'batch stays' : `${batches.length} batches stay`} here while you work.</p>
+                      <p className="text-sm text-muted-foreground">Save every joke you like. Batches with unsaved jokes stay until you remove them or close this tab.</p>
+                      {isBatchListFull(batches) && (
+                        <p className="text-sm font-medium">This list holds {batches.length} batches. The next one replaces the oldest, so save its jokes or remove a batch first.</p>
+                      )}
                       {batches.map((batch, index) => (
                         <GeneratedBatch
                           key={batch.id}
@@ -513,6 +534,7 @@ function JokeStudio({ user }: { user: User }) {
                           editLocked={formSaving}
                           onGenerateMissing={handleGenerateMissing}
                           isGenerating={isGenerating}
+                          onRemove={() => handleRemoveBatch(batch)}
                         />
                       ))}
                     </div>

@@ -1,5 +1,7 @@
 import type { FilterParams } from '@/services/jokeService';
-import { ANY_RATING, ratingBucketLabel } from '@/lib/ratingBuckets';
+import type { Joke } from '@/lib/types';
+import { ANY_RATING, communityRatingBucket, matchesCommunityRatingBucket, ratingBucketLabel } from '@/lib/ratingBuckets';
+import { generateKeywords, generateSearchTokens } from '@/lib/text';
 
 /**
  * The single canonical filter state for the joke feed.
@@ -129,6 +131,21 @@ export function filtersEqual(a: FilterParams, b: FilterParams): boolean {
 /** True when anything is filtered — i.e. when the URL would carry a query string. */
 export function hasActiveFilters(filters: FilterParams): boolean {
   return filtersToSearchParams(filters).toString() !== '';
+}
+
+/**
+ * Whether a joke that matched `filters` still does after `changes`. Only the
+ * changed fields are checked, with the same rules as `jokeService`'s query.
+ */
+export function stillMatchesFilters(changes: Partial<Joke>, filters: FilterParams): boolean {
+  if (changes.used !== undefined && filters.usageStatus !== 'all' && changes.used !== (filters.usageStatus === 'used')) return false;
+  if (changes.category !== undefined && filters.selectedCategories.length > 0 && !filters.selectedCategories.includes(changes.category)) return false;
+  if (changes.text !== undefined) {
+    const keywords = generateKeywords(changes.text);
+    if (!generateSearchTokens(filters.search).every((token) => keywords.includes(token))) return false;
+  }
+  const bucket = communityRatingBucket(filters.filterFunnyRate);
+  return !bucket || changes.ratingCount === undefined || matchesCommunityRatingBucket(bucket, changes);
 }
 
 /** One removable active filter, as rendered in the `/jokes` badge row. */

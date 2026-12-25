@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Wand2 } from 'lucide-react';
+import { ChevronDown, Trash2, Wand2 } from 'lucide-react';
 import { GEMINI_MODEL_LABELS, isGeminiModel } from '@/ai/models';
 import { Button } from '@/components/ui/button';
 import { shortBatchNotice, type StudioBatch, type StudioJoke } from '@/lib/studioBatches';
@@ -27,9 +27,10 @@ type Props = CardHandlers & {
   /** Asks for the jokes a short batch is missing. */
   onGenerateMissing: (batch: StudioBatch, count: number) => void;
   isGenerating: boolean;
+  onRemove: () => void;
 };
 
-export default function GeneratedBatch({ batch, expanded, onToggle, onGenerateMissing, isGenerating, ...handlers }: Props) {
+export default function GeneratedBatch({ batch, expanded, onToggle, onGenerateMissing, isGenerating, onRemove, ...handlers }: Props) {
   const listId = `${batch.id}-jokes`;
   const time = new Date(batch.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const missing = Math.max(0, batch.requestedCount - batch.jokes.length);
@@ -44,7 +45,7 @@ export default function GeneratedBatch({ batch, expanded, onToggle, onGenerateMi
           onClick={onToggle}
           className="flex w-full items-start justify-between gap-3 rounded-lg p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="space-y-0.5">
+          <span className="min-w-0 space-y-0.5 break-words">
             <span className="block text-sm font-semibold">
               {time} · {missing > 0 ? `${batch.jokes.length} of ${batch.requestedCount} jokes` : `${batch.jokes.length} joke${batch.jokes.length === 1 ? '' : 's'}`}
               {batch.topicHint ? ` · ${batch.topicHint}` : ''}
@@ -84,6 +85,10 @@ export default function GeneratedBatch({ batch, expanded, onToggle, onGenerateMi
                 />
               ))}
             </ul>
+            {/* Not mid-save: the card has to be there to take the outcome. */}
+            <Button variant="ghost" size="sm" className="mt-3 text-muted-foreground" disabled={batch.jokes.some(joke => joke.status === 'saving')} onClick={onRemove}>
+              <Trash2 className="mr-1 h-4 w-4" /> Remove batch<span className="sr-only"> from {time}</span>
+            </Button>
       </div>
     </section>
   );

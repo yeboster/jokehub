@@ -77,7 +77,7 @@ export default function GeneratedJokeCard({ joke, position, inSamples, addingSam
   }, [addingSample, inSamples]);
   return (
     <li data-studio-joke className="rounded-lg border bg-card p-4 shadow-sm">
-      <p id={textId} className="whitespace-pre-line text-base leading-relaxed text-foreground">{joke.jokeText}</p>
+      <p id={textId} className="whitespace-pre-line break-words text-base leading-relaxed text-foreground">{joke.jokeText}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Badge variant="secondary">{joke.category}</Badge>
         <div className="ml-auto flex flex-wrap items-center gap-1">

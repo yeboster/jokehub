@@ -17,7 +17,8 @@ The `/add-joke` route, called the "joke studio" in the UI. It has a manual add-j
 
 ## Invariants
 - The session component is keyed by uid, so a user change remounts the studio and its local state.
-- When a previously signed-in user signs out, `clearAllStoredBatches(sessionStorageOrNull())` drops the batches and form drafts kept in this tab.
+- When a previously signed-in user signs out, `clearAllStoredBatches(sessionStorageOrNull())` drops the batches, form drafts and assistant settings kept in this tab.
+- Topic, style, count, temperature and the taste switch are kept per uid in `sessionStorage`, so they survive a visit to a saved joke. The model is remembered separately (`useRememberedModel`).
 - A card can be saved only while its status is `'idle'` and no save is in flight for it (the module-level `savesInFlight` set in `studioBatches.ts`).
 - A save that finishes after the user left the studio still marks its card (saved or idle again) and records its feedback; only the toast is skipped.
 - Feedback writes for each card are serialized through `feedbackQueue`. Each write sends the card's full desired state from `desiredFeedback`.
@@ -31,6 +32,8 @@ The `/add-joke` route, called the "joke studio" in the UI. It has a manual add-j
 - `handleFormSave` deliberately re-throws on failure, so `AddJokeForm` does not reset and the user keeps their text. While the form saves, its linked card is marked `'saving'`.
 - A save of the edited text records feedback for the edited text. An unchanged save joins the card's own feedback queue.
 - When the server reports feedback removed or reset, the matching cards' local votes and reasons are cleared (`forgetFeedback`).
+- A batch with unsaved jokes leaves the list only when the user removes it, or past `STUDIO_BATCH_MAX` batches; the page warns before that happens.
+- Removing a batch moves focus to the next batch (or Generate), ends an edit linked to one of its cards, and offers Undo in its toast.
 - The generation status live region (`role="status"`) is always mounted, so text changes are announced.
 - "Generate N more" on a short batch reuses that batch's topic and mode with the current model, temperature and taste switch. It leaves the controls unchanged.
 - "Try again" and "Generate N more" move focus to the Generate button, because they disappear or disable once a run starts.

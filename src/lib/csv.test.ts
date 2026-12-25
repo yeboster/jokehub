@@ -1,18 +1,17 @@
 import { describe, it, expect } from 'vitest';
 
-import { parseCSVLine } from '@/lib/csv';
+import { parseCSV } from '@/lib/csv';
 
-describe('parseCSVLine', () => {
+/** The fields of a one-row file. */
+const parseCSVLine = (line: string) => parseCSV(line)[0].values;
+
+describe('parseCSV, one row', () => {
   it('splits a plain unquoted line on commas', () => {
     expect(parseCSVLine('text,category,funnyRate')).toEqual(['text', 'category', 'funnyRate']);
   });
 
   it('returns a single field when there is no comma', () => {
     expect(parseCSVLine('just one field')).toEqual(['just one field']);
-  });
-
-  it('returns one empty field for an empty line', () => {
-    expect(parseCSVLine('')).toEqual(['']);
   });
 
   it('preserves empty fields between commas', () => {
@@ -44,10 +43,16 @@ describe('parseCSVLine', () => {
     expect(parseCSVLine('a,"",b')).toEqual(['a', '', 'b']);
   });
 
-  it('does not treat quotes as special outside a quoted field', () => {
-    // The parser toggles on any quote, so an unquoted 6" stays intact as long
-    // as the quotes balance — this pins the current (tolerant) behaviour.
-    expect(parseCSVLine('a"b",c')).toEqual(['ab', 'c']);
+  it.each([
+    ['a"b",c', ['a"b"', 'c']],
+    ['He said "hi" to me,Puns', ['He said "hi" to me', 'Puns']],
+    ['A 6" nail walks into a bar,Puns', ['A 6" nail walks into a bar', 'Puns']],
+  ])('keeps quotes that do not open the field: %s', (line, expected) => {
+    expect(parseCSVLine(line)).toEqual(expected);
+  });
+
+  it('opens a quoted field after leading spaces', () => {
+    expect(parseCSVLine('a, "b, c"')).toEqual(['a', 'b, c']);
   });
 
   it('keeps whitespace verbatim — trimming is the caller\'s job', () => {
@@ -76,21 +81,41 @@ describe('parseCSVLine', () => {
   it('keeps a semicolon or tab as ordinary content', () => {
     expect(parseCSVLine('a;b\tc,d')).toEqual(['a;b\tc', 'd']);
   });
+});
 
-  // KNOWN LIMITATION (documented in csv.ts): the importer splits the file on
-  // `\n` before calling this parser, so a quoted field containing a newline
-  // never reaches it whole. Given the whole field it would parse correctly —
-  // the bug is the caller's line split, not this function.
-  it('would parse a quoted newline correctly if it were ever given one', () => {
-    expect(parseCSVLine('"line one\nline two",Puns')).toEqual(['line one\nline two', 'Puns']);
+describe('parseCSV, rows', () => {
+  const rows = (text: string) => parseCSV(text).map(({ values, lineNumber }) => [lineNumber, ...values]);
+
+  it('keeps line breaks inside a quoted field and numbers rows by their first line', () => {
+    expect(rows('text,category\n"Knock, knock.\n\nWho\'s ""there""?",Puns\nNext,Work\n')).toEqual([
+      [1, 'text', 'category'],
+      [2, 'Knock, knock.\n\nWho\'s "there"?', 'Puns'],
+      [5, 'Next', 'Work'],
+    ]);
   });
 
-  it('shows how the pre-split caller breaks a quoted newline into two rows', () => {
-    const [first, second] = '"line one\nline two",Puns'.split('\n');
-    // Half a field on the first row...
-    expect(parseCSVLine(first)).toEqual(['line one']);
-    // ...and on the second, the stray closing quote opens a quoted field, so
-    // the separator comma is swallowed and the two columns merge into one.
-    expect(parseCSVLine(second)).toEqual(['line two,Puns']);
+  it.each([['\r\n'], ['\r']])('reads %j line endings', (eol) => {
+    expect(rows(['text,category', `"one${eol}two",Puns`, 'Next,Work'].join(eol))).toEqual([
+      [1, 'text', 'category'], [2, 'one\ntwo', 'Puns'], [4, 'Next', 'Work'],
+    ]);
+  });
+
+  it('skips blank lines without losing count', () => {
+    expect(rows('\na,b\n  \n,\n')).toEqual([[2, 'a', 'b'], [4, '', '']]);
+    expect(rows('')).toEqual([]);
+  });
+
+  it.each([
+    ['nothing closes it', '"oops,Puns\nGood,Work', [[1, 'oops,Puns'], [2, 'Good', 'Work']]],
+    ['the next quote opens another field', '"oops,Puns\n"Good, one",Work', [[1, 'oops,Puns'], [2, 'Good, one', 'Work']]],
+  ])('ends a damaged field at its own line when %s', (_name, text, expected) => {
+    expect(rows(text)).toEqual(expected);
+  });
+
+  it('stays fast on a large file, damaged or one long field', () => {
+    const started = performance.now();
+    expect(parseCSV('"oops,Puns\n'.repeat(20_000))).toHaveLength(20_000);
+    expect(parseCSV(`"${'line\n'.repeat(200_000)}",Puns`)).toHaveLength(1);
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });

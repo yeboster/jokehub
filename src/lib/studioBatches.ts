@@ -8,7 +8,10 @@ import { z } from 'zod';
 import { JOKE_GENERATION_LIMITS, JOKE_MODES, mergeUniqueJokeTexts, type JokeMode } from '@/lib/jokeGenerationContract';
 import { FeedbackVoteSchema, type FeedbackVote } from '@/lib/tasteProfile';
 
+/** Past this many, batches whose jokes are all saved leave the list, oldest first. */
 export const STUDIO_BATCH_LIMIT = 5;
+/** Never more than this, unsaved jokes or not: the list is parsed and rendered whole. */
+export const STUDIO_BATCH_MAX = 20;
 
 const StudioJokeSchema = z.object({
   id: z.string().min(1),
@@ -49,10 +52,7 @@ export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export function studioBatchesKey(uid: string) { return `jokehub:studio-batches:${uid}`; }
 
-/** `window.sessionStorage` itself throws when site data is blocked. */
-export function sessionStorageOrNull(): Storage | null {
-  try { return typeof window === 'undefined' ? null : window.sessionStorage; } catch { return null; }
-}
+export { sessionStorageOrNull } from '@/lib/browserStorage';
 
 /**
  * Ids of cards whose save is still running in this tab. Module-level because a
@@ -69,7 +69,7 @@ export function readStoredBatches(storage: StorageLike | null, uid: string): Stu
     // After a reload the outcome of an in-flight save is unknown; offering
     // Save again is safer than a card stuck on "Saving". A save this tab still
     // runs will report its outcome, so that card keeps waiting for it.
-    return parsed.data.slice(0, STUDIO_BATCH_LIMIT).map(batch => ({
+    return parsed.data.slice(0, STUDIO_BATCH_MAX).map(batch => ({
       ...batch,
       jokes: batch.jokes.map(joke => joke.status === 'saving' && !savesInFlight.has(joke.id) ? { ...joke, status: 'idle' as const } : joke),
     }));
@@ -110,11 +110,37 @@ export function writeStoredDraft(storage: StorageLike | null, uid: string, draft
   } catch { /* best-effort */ }
 }
 
-/** Sign-out: drop every account's batches and form drafts kept in this tab. */
+/** The assistant's controls, except the model, which is remembered across visits. */
+const StudioSettingsSchema = z.object({
+  topicHint: z.string().max(JOKE_GENERATION_LIMITS.topicHintChars),
+  mode: z.enum(JOKE_MODES),
+  count: z.union([z.literal(3), z.literal(5)]),
+  temperature: z.number().min(0).max(2),
+  useTasteProfile: z.boolean(),
+});
+export type StudioSettings = z.infer<typeof StudioSettingsSchema>;
+export const DEFAULT_STUDIO_SETTINGS: StudioSettings = { topicHint: '', mode: 'original', count: 3, temperature: 0.8, useTasteProfile: true };
+
+export function studioSettingsKey(uid: string) { return `jokehub:studio-settings:${uid}`; }
+
+export function readStoredSettings(storage: StorageLike | null, uid: string): StudioSettings {
+  try {
+    const parsed = StudioSettingsSchema.safeParse(JSON.parse(storage?.getItem(studioSettingsKey(uid)) ?? 'null'));
+    return parsed.success ? parsed.data : DEFAULT_STUDIO_SETTINGS;
+  } catch {
+    return DEFAULT_STUDIO_SETTINGS;
+  }
+}
+
+export function writeStoredSettings(storage: StorageLike | null, uid: string, settings: StudioSettings) {
+  try { storage?.setItem(studioSettingsKey(uid), JSON.stringify(settings)); } catch { /* best-effort */ }
+}
+
+/** Sign-out: drop every account's batches, form drafts and settings kept in this tab. */
 export function clearAllStoredBatches(storage: Pick<Storage, 'key' | 'length' | 'removeItem'> | null) {
   try {
     if (!storage) return;
-    const prefixes = [studioBatchesKey(''), studioDraftKey('')];
+    const prefixes = [studioBatchesKey(''), studioDraftKey(''), studioSettingsKey('')];
     const keys: string[] = [];
     for (let index = 0; index < storage.length; index++) {
       const key = storage.key(index);
@@ -125,7 +151,25 @@ export function clearAllStoredBatches(storage: Pick<Storage, 'key' | 'length' | 
 }
 
 export function prependBatch(batches: StudioBatch[], batch: StudioBatch): StudioBatch[] {
-  return [batch, ...batches].slice(0, STUDIO_BATCH_LIMIT);
+  let extra = batches.length + 1 - STUDIO_BATCH_LIMIT;
+  const kept = batches
+    .reduceRight<StudioBatch[]>((newer, entry) => {
+      if (extra > 0 && entry.jokes.every(joke => joke.status === 'saved')) { extra--; return newer; }
+      return [entry, ...newer];
+    }, []);
+  return [batch, ...kept].slice(0, STUDIO_BATCH_MAX);
+}
+
+/** Whether the next batch would push out one with unsaved jokes. */
+export function isBatchListFull(batches: StudioBatch[]): boolean {
+  return batches.length >= STUDIO_BATCH_MAX && batches.every(batch => batch.jokes.some(joke => joke.status !== 'saved'));
+}
+
+/** Puts a removed batch back where it was: newest first. */
+export function restoreBatch(batches: StudioBatch[], batch: StudioBatch): StudioBatch[] {
+  if (batches.some(entry => entry.id === batch.id)) return batches;
+  const older = batches.findIndex(entry => entry.createdAt <= batch.createdAt);
+  return older === -1 ? [...batches, batch] : [...batches.slice(0, older), batch, ...batches.slice(older)];
 }
 
 /** Generated texts from the session's batches, newest first, for `recentGeneratedJokes`. */

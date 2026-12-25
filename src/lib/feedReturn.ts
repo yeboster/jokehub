@@ -31,7 +31,7 @@ function isFeedUrl(url: string): boolean {
   return url === FEED_PATH || url.startsWith(`${FEED_PATH}?`);
 }
 
-export function rememberFeedUrl(storage: StorageLike | undefined, url: string): void {
+export function rememberFeedUrl(storage: StorageLike | null | undefined, url: string): void {
   if (!storage || !isFeedUrl(url)) return;
   try {
     storage.setItem(STORAGE_KEY, url);
@@ -41,7 +41,7 @@ export function rememberFeedUrl(storage: StorageLike | undefined, url: string): 
   }
 }
 
-export function readFeedUrl(storage: StorageLike | undefined): string {
+export function readFeedUrl(storage: StorageLike | null | undefined): string {
   if (!storage) return FEED_PATH;
   try {
     const stored = storage.getItem(STORAGE_KEY);
@@ -49,4 +49,28 @@ export function readFeedUrl(storage: StorageLike | undefined): string {
   } catch {
     return FEED_PATH;
   }
+}
+
+/**
+ * Where the feed was scrolled when it was last left, and whether the next visit
+ * asked to reopen there. Module state, not storage: the list it points into
+ * lives in `JokeProvider`, so a reload must forget both.
+ */
+let lastPosition: { url: string; top: number } | null = null;
+let requestedUrl: string | null = null;
+
+export function rememberFeedPosition(url: string, top: number): void {
+  lastPosition = { url, top };
+}
+
+/** For "back" actions only. Any other link to the feed opens it at the top. */
+export function requestFeedPosition(url: string): void {
+  requestedUrl = url;
+}
+
+/** The position to reopen `url` at, or null. A request is good for one visit. */
+export function takeFeedPosition(url: string): number | null {
+  const requested = requestedUrl === url;
+  requestedUrl = null;
+  return requested && lastPosition?.url === url ? lastPosition.top : null;
 }
