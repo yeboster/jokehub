@@ -31,6 +31,8 @@ The `/add-joke` route, called the "joke studio" in the UI. It has a manual add-j
 - `handleFormSave` deliberately re-throws on failure, so `AddJokeForm` does not reset and the user keeps their text. While the form saves, its linked card is marked `'saving'`.
 - A save of the edited text records feedback for the edited text. An unchanged save joins the card's own feedback queue.
 - When the server reports feedback removed or reset, the matching cards' local votes and reasons are cleared (`forgetFeedback`).
+- A batch with unsaved jokes leaves the list only when the user removes it, or past `STUDIO_BATCH_MAX` batches; the page warns before that happens.
+- Removing a batch moves focus to the next batch (or Generate), ends an edit linked to one of its cards, and offers Undo in its toast.
 - The generation status live region (`role="status"`) is always mounted, so text changes are announced.
 - "Generate N more" on a short batch reuses that batch's topic and mode with the current model, temperature and taste switch. It leaves the controls unchanged.
 - "Try again" and "Generate N more" move focus to the Generate button, because they disappear or disable once a run starts.

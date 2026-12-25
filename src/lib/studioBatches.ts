@@ -8,7 +8,10 @@ import { z } from 'zod';
 import { JOKE_GENERATION_LIMITS, JOKE_MODES, mergeUniqueJokeTexts, type JokeMode } from '@/lib/jokeGenerationContract';
 import { FeedbackVoteSchema, type FeedbackVote } from '@/lib/tasteProfile';
 
+/** Past this many, batches whose jokes are all saved leave the list, oldest first. */
 export const STUDIO_BATCH_LIMIT = 5;
+/** Never more than this, unsaved jokes or not: the list is parsed and rendered whole. */
+export const STUDIO_BATCH_MAX = 20;
 
 const StudioJokeSchema = z.object({
   id: z.string().min(1),
@@ -66,7 +69,7 @@ export function readStoredBatches(storage: StorageLike | null, uid: string): Stu
     // After a reload the outcome of an in-flight save is unknown; offering
     // Save again is safer than a card stuck on "Saving". A save this tab still
     // runs will report its outcome, so that card keeps waiting for it.
-    return parsed.data.slice(0, STUDIO_BATCH_LIMIT).map(batch => ({
+    return parsed.data.slice(0, STUDIO_BATCH_MAX).map(batch => ({
       ...batch,
       jokes: batch.jokes.map(joke => joke.status === 'saving' && !savesInFlight.has(joke.id) ? { ...joke, status: 'idle' as const } : joke),
     }));
@@ -122,7 +125,25 @@ export function clearAllStoredBatches(storage: Pick<Storage, 'key' | 'length' | 
 }
 
 export function prependBatch(batches: StudioBatch[], batch: StudioBatch): StudioBatch[] {
-  return [batch, ...batches].slice(0, STUDIO_BATCH_LIMIT);
+  let extra = batches.length + 1 - STUDIO_BATCH_LIMIT;
+  const kept = batches
+    .reduceRight<StudioBatch[]>((newer, entry) => {
+      if (extra > 0 && entry.jokes.every(joke => joke.status === 'saved')) { extra--; return newer; }
+      return [entry, ...newer];
+    }, []);
+  return [batch, ...kept].slice(0, STUDIO_BATCH_MAX);
+}
+
+/** Whether the next batch would push out one with unsaved jokes. */
+export function isBatchListFull(batches: StudioBatch[]): boolean {
+  return batches.length >= STUDIO_BATCH_MAX && batches.every(batch => batch.jokes.some(joke => joke.status !== 'saved'));
+}
+
+/** Puts a removed batch back where it was: newest first. */
+export function restoreBatch(batches: StudioBatch[], batch: StudioBatch): StudioBatch[] {
+  if (batches.some(entry => entry.id === batch.id)) return batches;
+  const older = batches.findIndex(entry => entry.createdAt <= batch.createdAt);
+  return older === -1 ? [...batches, batch] : [...batches.slice(0, older), batch, ...batches.slice(older)];
 }
 
 /** Generated texts from the session's batches, newest first, for `recentGeneratedJokes`. */

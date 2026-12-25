@@ -28,7 +28,7 @@ import { useRememberedModel } from '@/hooks/useRememberedModel';
 import { useStudioBatches } from '@/hooks/useStudioBatches';
 import { normalizeJokeKey, type JokeMode } from '@/lib/jokeGenerationContract';
 import { GENERATION_STAGE_LABELS } from '@/lib/generationProgress';
-import { clearAllStoredBatches, readStoredDraft, recentGeneratedHistory, savesInFlight, sessionStorageOrNull, studioDraftKey, studioId, writeStoredDraft, type StudioBatch, type StudioJoke } from '@/lib/studioBatches';
+import { clearAllStoredBatches, isBatchListFull, readStoredDraft, recentGeneratedHistory, savesInFlight, sessionStorageOrNull, studioDraftKey, studioId, writeStoredDraft, type StudioBatch, type StudioJoke } from '@/lib/studioBatches';
 import type { FeedbackUpsertInput, FeedbackVote } from '@/lib/tasteProfile';
 
 const AI_SOURCE = 'AI Assistant';
@@ -124,7 +124,7 @@ function JokeStudio({ user }: { user: User }) {
   const [prefill, setPrefill] = useState<JokeFormPrefill | null>(null);
   const [formSaving, setFormSaving] = useState(false);
 
-  const { batches, addBatch, updateJoke, updateJokes, findJoke } = useStudioBatches(user.uid);
+  const { batches, addBatch, removeBatch, restoreBatch, updateJoke, updateJokes, findJoke } = useStudioBatches(user.uid);
   const [restoredDraft] = useState(() => readStoredDraft(sessionStorageOrNull(), user.uid));
   // A restored draft keeps its card, unless that card was saved or dropped meanwhile.
   const [editing, setEditing] = useState<EditLink | null>(() => {
@@ -324,6 +324,23 @@ function JokeStudio({ user }: { user: User }) {
 
   const stopEditing = () => { editLink.current = null; setEditing(null); };
 
+  const handleRemoveBatch = (batch: StudioBatch) => {
+    const index = batches.indexOf(batch);
+    const neighbour = batches[index + 1] ?? batches[index - 1];
+    // The form keeps its text, but its card is going away.
+    if (batch.jokes.some(joke => joke.id === editLink.current?.jokeId)) stopEditing();
+    // The pressed button goes with the batch; focus moves to the next one.
+    const toggle = neighbour && document.querySelector<HTMLElement>(`[data-batch-id="${neighbour.id}"] button`);
+    (toggle ?? generateButton.current)?.focus();
+    removeBatch(batch.id);
+    toast({
+      title: 'Batch removed',
+      description: 'Saved jokes stay in your collection.',
+      duration: 10_000,
+      action: <ToastAction altText="Put the batch back" onClick={() => restoreBatch(batch)}>Undo</ToastAction>,
+    });
+  };
+
   /** The form that would report its reset is gone; drop the draft unless a newer one replaced it. */
   const forgetSavedDraft = (text: string) => {
     savesInFlight.delete(studioDraftKey(user.uid));
@@ -496,7 +513,10 @@ function JokeStudio({ user }: { user: User }) {
                     <Separator />
                     <div className="space-y-3">
                       <h3 className="text-lg font-semibold">Your batches</h3>
-                      <p className="text-sm text-muted-foreground">Save every joke you like. The last {batches.length === 1 ? 'batch stays' : `${batches.length} batches stay`} here while you work.</p>
+                      <p className="text-sm text-muted-foreground">Save every joke you like. Batches with unsaved jokes stay until you remove them or close this tab.</p>
+                      {isBatchListFull(batches) && (
+                        <p className="text-sm font-medium">This list holds {batches.length} batches. The next one replaces the oldest, so save its jokes or remove a batch first.</p>
+                      )}
                       {batches.map((batch, index) => (
                         <GeneratedBatch
                           key={batch.id}
@@ -513,6 +533,7 @@ function JokeStudio({ user }: { user: User }) {
                           editLocked={formSaving}
                           onGenerateMissing={handleGenerateMissing}
                           isGenerating={isGenerating}
+                          onRemove={() => handleRemoveBatch(batch)}
                         />
                       ))}
                     </div>

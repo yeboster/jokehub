@@ -60,10 +60,10 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - Types: `TasteExample` and `TasteProfile`.
   - Functions: `emptyTasteProfile()` and `isEmptyTasteProfile(profile)`.
 - `studioBatches.ts`:
-  - Constant: `STUDIO_BATCH_LIMIT` (`5`). `savesInFlight` is a module-level `Set` of the card ids whose save is still running in this tab.
+  - Constants: `STUDIO_BATCH_LIMIT` (`5`) and `STUDIO_BATCH_MAX` (`20`). Past the limit, `prependBatch` drops the oldest batches whose jokes are all saved. A batch with an unsaved joke goes only past the maximum. `savesInFlight` is a module-level `Set` of the card ids whose save is still running in this tab.
   - Types: `StudioJoke`, `StudioJokeStatus`, `StudioBatch`, and `StorageLike`.
   - Storage functions: `studioBatchesKey(uid)`, `sessionStorageOrNull()`, `readStoredBatches`, `writeStoredBatches`, `studioDraftKey(uid)`, `readStoredDraft`, `writeStoredDraft`, and `clearAllStoredBatches`.
-  - Other functions: `prependBatch`, `recentGeneratedHistory`, `shortBatchNotice(returned, requested)` (null for a full batch), and `studioId(prefix)`.
+  - Other functions: `prependBatch`, `isBatchListFull` (the next batch would push out unsaved jokes), `restoreBatch` (undo of a removal, newest first), `recentGeneratedHistory`, `shortBatchNotice(returned, requested)` (null for a full batch), and `studioId(prefix)`.
 
 ### Feed filters (URL-derived)
 - `jokeFilters.ts`:

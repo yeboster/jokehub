@@ -21,7 +21,7 @@ tests elsewhere (for example
 - `useJokeFilters.ts`: `useJokeFilters(): UseJokeFiltersResult` returns `{ filters: FilterParams, applyFilters(next), clearFilters() }`. Also exports the `UseJokeFiltersResult` interface.
 - `useUserCategories.ts`: `useUserCategories(): UseUserCategoriesResult` returns `{ categoryNames: string[], loadingCategories: boolean }`. Also exports the `UseUserCategoriesResult` interface.
 - `useRememberedModel.ts`: `useRememberedModel(): [GeminiModel, (value: string) => void]` and the constant `STUDIO_MODEL_KEY = 'jokehub:studio-model-v2'`.
-- `useStudioBatches.ts`: `useStudioBatches(uid)` returns `{ batches, addBatch, updateJoke, updateJokes, findJoke }`.
+- `useStudioBatches.ts`: `useStudioBatches(uid)` returns `{ batches, addBatch, removeBatch, restoreBatch, updateJoke, updateJokes, findJoke }`.
 - `useJokeGeneration.ts`: `useJokeGeneration(user, onGenerated)` returns `{ generate, cancel, cancelled, isGenerating, progressStage, progressModel, requestId, error, elapsedSeconds }`. Also exports the `GenerationRequest` type.
 - `useGenerationFeedback.ts`: `useGenerationFeedback(user: TokenSource)` returns `{ feedback, counts, status, resetting, removing, load, record, remove, reset }`. Also exports the `LoadStatus` (`'loading' | 'ready' | 'error'`) and `GenerationFeedbackApi` types.
 - `useJokeSamples.ts`: `useJokeSamples(user: TokenSource & { uid })` returns `{ samples, status, pending, importing, load, add, setActive, remove, importFiveStar, hasSample, isAdding }`. Also exports the `AddSampleOutcome` (`'created' | 'existing' | 'limit' | 'error'`), `ImportReport`, and `JokeSamplesApi` types.

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  prependBatch, readStoredBatches, sessionStorageOrNull, writeStoredBatches,
+  prependBatch, readStoredBatches, restoreBatch as putBack, sessionStorageOrNull, writeStoredBatches,
   type StudioBatch, type StudioJoke,
 } from '@/lib/studioBatches';
 
@@ -39,6 +39,14 @@ export function useStudioBatches(uid: string) {
     setBatches(previous => prependBatch(previous, batch));
   }, []);
 
+  const removeBatch = useCallback((batchId: string) => {
+    setBatches(previous => previous.filter(batch => batch.id !== batchId));
+  }, []);
+
+  const restoreBatch = useCallback((batch: StudioBatch) => {
+    setBatches(previous => putBack(previous, batch));
+  }, []);
+
   const updateMounted = useCallback<UpdateJokes>((matches, update) => {
     setBatches(previous => applyUpdate(previous, matches, update));
   }, []);
@@ -69,5 +77,5 @@ export function useStudioBatches(uid: string) {
     return null;
   }, []);
 
-  return { batches, addBatch, updateJoke, updateJokes, findJoke };
+  return { batches, addBatch, removeBatch, restoreBatch, updateJoke, updateJokes, findJoke };
 }
