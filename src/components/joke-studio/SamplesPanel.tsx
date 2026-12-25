@@ -94,8 +94,8 @@ export default function SamplesPanel({ samples: api }: { samples: JokeSamplesApi
               const busy = api.pending.has(sample.id);
               return (
                 <li key={sample.id} data-sample className="rounded-md border p-3">
-                  <p id={textId} className="whitespace-pre-line text-sm">{sample.text}</p>
-                  {sample.note && <p className="mt-1 text-xs text-muted-foreground">Note: {sample.note}</p>}
+                  <p id={textId} className="whitespace-pre-line break-words text-sm">{sample.text}</p>
+                  {sample.note && <p className="mt-1 break-words text-xs text-muted-foreground">Note: {sample.note}</p>}
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Switch

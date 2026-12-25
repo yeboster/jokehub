@@ -422,8 +422,9 @@ function JokeStudio({ user }: { user: User }) {
         <Header title="Craft a New Joke" />
         {/* One column on a phone, in DOM order: the samples and feedback lists
             can run to dozens of items, so they come after the assistant. On
-            large screens they sit under the form, beside the assistant. */}
-        <div className="grid gap-8 lg:grid-cols-3 lg:grid-rows-[auto_1fr] lg:gap-y-6 max-w-6xl mx-auto">
+            large screens they sit under the form, beside the assistant.
+            `grid-cols-1` lets the column be narrower than a long word. */}
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-3 lg:grid-rows-[auto_1fr] lg:gap-y-6 max-w-6xl mx-auto">
 
           {/* Left column, top: the form */}
           <div className="flex flex-col gap-6">

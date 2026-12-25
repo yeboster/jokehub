@@ -65,7 +65,7 @@ export default function ExplanationCard({
             <span>Thinking…</span>
           </div>
         ) : hasExplanation ? (
-          <p className="text-foreground/90 whitespace-pre-wrap leading-relaxed">{explanation}</p>
+          <p className="text-foreground/90 whitespace-pre-wrap break-words leading-relaxed">{explanation}</p>
         ) : (
           <p className="text-muted-foreground">
             {canExplain

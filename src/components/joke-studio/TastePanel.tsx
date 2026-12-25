@@ -89,7 +89,7 @@ export default function TastePanel({ feedback: api, onRemoved, onReset }: Props)
                 return (
                   <li key={item.id} data-feedback className="rounded-md border p-3">
                     <div className="flex items-start justify-between gap-2">
-                      <p id={textId} className="whitespace-pre-line text-sm">{item.jokeText}</p>
+                      <p id={textId} className="min-w-0 whitespace-pre-line break-words text-sm">{item.jokeText}</p>
                       <Button
                         variant="ghost"
                         size="icon"
@@ -103,7 +103,7 @@ export default function TastePanel({ feedback: api, onRemoved, onReset }: Props)
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       <Badge variant="secondary">{label(item)}</Badge>
-                      {item.reason && <span>“{item.reason}”</span>}
+                      {item.reason && <span className="min-w-0 break-words">“{item.reason}”</span>}
                     </div>
                   </li>
                 );

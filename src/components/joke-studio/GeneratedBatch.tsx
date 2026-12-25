@@ -45,7 +45,7 @@ export default function GeneratedBatch({ batch, expanded, onToggle, onGenerateMi
           onClick={onToggle}
           className="flex w-full items-start justify-between gap-3 rounded-lg p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="space-y-0.5">
+          <span className="min-w-0 space-y-0.5 break-words">
             <span className="block text-sm font-semibold">
               {time} · {missing > 0 ? `${batch.jokes.length} of ${batch.requestedCount} jokes` : `${batch.jokes.length} joke${batch.jokes.length === 1 ? '' : 's'}`}
               {batch.topicHint ? ` · ${batch.topicHint}` : ''}
