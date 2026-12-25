@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), collection: vi.fn(), set: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), collection: vi.fn(), set: vi.fn(), addCategory: vi.fn(), categories: vi.fn(), where: vi.fn(), transaction: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ verifyApiToken: mocks.auth }));
-vi.mock('@/lib/admin', () => ({ adminDb: { collection: mocks.collection } }));
+vi.mock('@/lib/admin', () => ({ adminDb: { collection: mocks.collection, runTransaction: mocks.transaction } }));
 vi.mock('firebase-admin/firestore', () => ({ FieldValue: { serverTimestamp: () => 'now' } }));
 import { POST } from './route';
 
@@ -15,8 +15,14 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.stubEnv('JOKEHUB_JARVIS_USER_ID', 'jarvis');
   mocks.auth.mockResolvedValue({ success: true, userId: 'api-user', via: 'api-token' });
-  mocks.collection.mockReturnValue({ doc: () => ({ id: 'new-id', set: mocks.set }) });
-  mocks.set.mockResolvedValue(undefined);
+  // Documents are written through the transaction only.
+  mocks.collection.mockImplementation((name: string) => ({ doc: () => ({ id: 'new-id', collection: name }), where: mocks.where }));
+  mocks.where.mockReturnValue('own categories');
+  mocks.categories.mockReturnValue([]);
+  mocks.transaction.mockImplementation(async (run: (tx: unknown) => unknown) => run({
+    get: async () => ({ docs: mocks.categories().map((data: unknown) => ({ data: () => data })) }),
+    set: (ref: { collection: string }, data: unknown) => (ref.collection === 'categories' ? mocks.addCategory : mocks.set)(data),
+  }));
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
@@ -33,7 +39,7 @@ describe('POST /api/jokes/add', () => {
     expect(mocks.set).not.toHaveBeenCalled();
   });
   it('never returns internal error text to the caller', async () => {
-    mocks.set.mockRejectedValue(new Error('SECRET project path'));
+    mocks.transaction.mockRejectedValue(new Error('SECRET project path'));
     const res = await POST(request(JSON.stringify({ text: 'A joke', category: 'Work' })));
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: 'Could not add the joke.' });
@@ -51,5 +57,18 @@ describe('POST /api/jokes/add', () => {
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ id: 'new-id', text: 'A joke', category: 'Work' });
     expect(mocks.set).toHaveBeenCalledWith(expect.objectContaining({ userId: 'jarvis', text: 'A joke', source: 'Jarvis AI' }));
+  });
+  it('creates the category for the joke owner, so it shows up in their category list', async () => {
+    mocks.categories.mockReturnValue([{ name: 'Animals', userId: 'jarvis' }]);
+    await POST(request(JSON.stringify({ text: 'A joke', category: ' Work ' })));
+    expect(mocks.where).toHaveBeenCalledWith('userId', '==', 'jarvis');
+    expect(mocks.addCategory.mock.calls).toEqual([[{ name: 'Work', userId: 'jarvis' }]]);
+  });
+  it('saves under the existing category when only casing differs, and adds no second one', async () => {
+    mocks.categories.mockReturnValue([{ name: 42 }, { name: 'Work', userId: 'jarvis' }]);
+    const res = await POST(request(JSON.stringify({ text: 'A joke', category: 'work' })));
+    expect(mocks.addCategory).not.toHaveBeenCalled();
+    expect(mocks.set).toHaveBeenCalledWith(expect.objectContaining({ category: 'Work' }));
+    expect(await res.json()).toMatchObject({ category: 'Work' });
   });
 });
