@@ -1,6 +1,8 @@
 
 import { Firestore } from 'firebase-admin/firestore';
 
+const MAX_BATCH_WRITES = 500;
+
 // Helper function to create keywords from a string, copied from jokeService.
 const generateKeywords = (text: string): string[] => {
   if (!text) return [];
@@ -23,7 +25,9 @@ export default async function migrateKeywords(db: Firestore) {
     return;
   }
 
-  const batch = db.batch();
+  // A Firestore batch holds at most 500 writes and cannot be reused once committed.
+  let batch = db.batch();
+  let pending = 0;
   let operations = 0;
 
   for (const jokeDoc of jokesSnapshot.docs) {
@@ -35,17 +39,14 @@ export default async function migrateKeywords(db: Firestore) {
       const keywords = generateKeywords(jokeData.text);
       batch.update(jokeDoc.ref, { keywords: keywords });
       operations++;
+      pending++;
       console.log(`- Queued update for joke ID: ${jokeDoc.id}`);
 
-      // Firestore batches can hold up to 500 operations.
-      // Commit every 499 operations to be safe.
-      if (operations === 499) {
+      if (pending === MAX_BATCH_WRITES) {
         await batch.commit();
-        console.log("Committed a batch of 499 updates.");
-        // Start a new batch for the next set of operations.
-        // Re-declaring 'batch' here is not possible, so we can't re-assign it.
-        // A single large batch is likely fine for this project's scale.
-        // For a very large project, we'd need to loop this differently.
+        console.log(`Committed a batch of ${pending} updates.`);
+        batch = db.batch();
+        pending = 0;
       }
     } else if (jokeData.keywords) {
         console.log(`- Skipping joke ID ${jokeDoc.id}, keywords already exist.`);
@@ -55,9 +56,9 @@ export default async function migrateKeywords(db: Firestore) {
   }
 
   // Commit any remaining operations in the batch.
-  if (operations > 0) {
+  if (pending > 0) {
     await batch.commit();
-    console.log(`Committed the final batch of ${operations % 499} updates.`);
+    console.log(`Committed the final batch of ${pending} updates.`);
   }
 
   console.log(`Migration complete! Processed ${jokesSnapshot.size} documents and updated ${operations} of them.`);

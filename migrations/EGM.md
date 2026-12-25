@@ -57,22 +57,20 @@ infrastructure.
   `003` and `004` read `./firebase-admin-credentials.json` again by relative
   path. Both paths are relative to the process working directory, not this
   directory.
-- `001`: only handles jokes with `funnyRate > 0`. It adds a `jokeRatings` doc
-  for (`jokeId`, `userId` = joke owner) only if none exists, created with
-  `add()`, so its id is auto-generated, not the `{jokeId}_{userId}` id the app
-  uses elsewhere. It then sets the
-  joke's `averageRating` to
-  `Math.floor(sum of stars / number of ratings)` and `ratingCount` to the
-  number of ratings.
+- `001`: only handles jokes with `funnyRate > 0` and a `userId`. It adds a
+  `jokeRatings` doc for (`jokeId`, `userId` = joke owner) only if none exists,
+  under the id the app uses, `{jokeId}_{userId}`. It then recomputes the joke's
+  `averageRating` (rounded to one decimal), `ratingCount` and `ratingSum` from
+  all its ratings, the form `ratingService.submitUserRating` continues from.
+  Databases migrated before this was fixed hold owner ratings with
+  auto-generated ids, floored averages and no `ratingSum`.
 - `002`: only updates jokes that have `text` and no `keywords`. Keywords are
   the lowercased words of the joke text, split on whitespace, with the
   characters `.,!?;:()"'\`` removed. Only words longer than 2 characters are
   kept, and duplicates are removed. The source comment says this helper was
   "copied from jokeService".
-- `002` uses one `WriteBatch` for the whole run. It calls `batch.commit()`
-  when `operations === 499`, and again at the end if `operations > 0`. The
-  source comment (lines 45-48) says no new batch is created after the
-  499-operation commit.
+- `002` commits every 500 updates (`MAX_BATCH_WRITES`) and starts a new
+  `WriteBatch` each time, because a committed batch cannot be reused.
 - `003` and `004` do not use the `db` argument. Their doc comments say they
   are idempotent: rules are pushed only when they differ from the deployed
   ruleset, and existing indexes are skipped. That behavior is implemented in
@@ -88,7 +86,7 @@ infrastructure.
 - Firestore writes: `migrations/{name}` with `appliedAt` after each
   migration; new `jokeRatings` docs (`jokeId`, `userId`, `stars`,
   `comment: null`, `createdAt`, `updatedAt`) and `jokes` updates to
-  `averageRating` and `ratingCount` (in `001`); `jokes` batch updates to
+  `averageRating`, `ratingCount` and `ratingSum` (in `001`); `jokes` batch updates to
   `keywords` (in `002`).
 - Remote infrastructure: `003` and `004` call `deployFirestore(...)`. Their
   doc comments say this deploys `firestore.rules` and `firestore.indexes.json`
@@ -98,10 +96,9 @@ infrastructure.
 
 ## Verification
 
-- Run: `npm test`. No test files exist in this directory, so the suite does
-  not exercise these modules.
-- Focused: `npm test -- <path>`. No focused test target exists for this
-  directory.
+- Focused: `npm test -- scripts/migrations.test.ts` runs `001` and `002` against
+  an in-memory Firestore fake. The tests live in `scripts/` because Vitest does
+  not include this directory. The runner, `003` and `004` have no tests here.
 - Do not use `npm run migrations` for verification. It writes to live
   Firestore and deploys rules and indexes, and `AGENTS.md` requires explicit
   authorization before it runs.

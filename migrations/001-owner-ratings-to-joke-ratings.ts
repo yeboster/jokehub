@@ -10,6 +10,10 @@ export default async function migrateOwnerRatings(db: Firestore) {
   for (const jokeDoc of jokesSnapshot.docs) {
     console.log(`Processing joke ${jokeDoc.id}`)
     const joke = jokeDoc.data() as Joke;
+    if (joke.funnyRate > 0 && !joke.userId) {
+      console.log(`- Skipping joke ${jokeDoc.id}, it has no owner.`);
+      continue;
+    }
     if (joke.funnyRate > 0) {
       const existingRatingQuery = jokeRatingsCollectionRef
         .where('jokeId', '==', jokeDoc.id)
@@ -25,19 +29,23 @@ export default async function migrateOwnerRatings(db: Firestore) {
           createdAt: Timestamp.now(),
           updatedAt: Timestamp.now(),
         };
-        await jokeRatingsCollectionRef.add(newRating);
+        // The id the app uses (ratingService.ratingDocId). Under any other id
+        // the owner's next rating would count as a second one.
+        await jokeRatingsCollectionRef.doc(`${jokeDoc.id}_${joke.userId}`).set(newRating);
       }
 
-      // Update the average rating of the joke
+      // Update the rating totals of the joke, in the form submitUserRating keeps them
       const allRatingsQuery = jokeRatingsCollectionRef.where('jokeId', '==', jokeDoc.id);
       const allRatingsSnapshot = await allRatingsQuery.get();
       let totalRating = 0;
       allRatingsSnapshot.docs.forEach(ratingDoc => {
         totalRating += ratingDoc.data().stars;
       });
+      const ratingCount = allRatingsSnapshot.docs.length;
       await jokeDoc.ref.update({
-        averageRating: Math.floor(totalRating / allRatingsSnapshot.docs.length),
-        ratingCount: allRatingsSnapshot.docs.length,
+        averageRating: Math.round((totalRating / ratingCount) * 10) / 10,
+        ratingCount,
+        ratingSum: totalRating,
       });
     }
   }
