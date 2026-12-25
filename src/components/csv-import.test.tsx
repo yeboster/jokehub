@@ -51,3 +51,23 @@ describe('CSVImport file input reset', () => {
     expect(setValue).toHaveBeenCalledWith('');
   });
 });
+
+describe('CSVImport rows', () => {
+  /** Hands the file's text back synchronously. */
+  const readerFor = (text: string) => class {
+    onload: ((event: { target: { result: unknown } }) => void) | null = null;
+    readAsText() { this.onload?.({ target: { result: text } }); }
+  };
+  it('imports a joke written over several lines, and numbers skipped rows by their first line', async () => {
+    const onImport = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('FileReader', readerFor('text,category,source\r\n"Why?\r\nBecause.","Dad\r\njokes",Me\r\n"No\r\ncategory",,\r\nLast,Work,\r\n'));
+    await act(async () => root.render(<CSVImport onImport={onImport} />));
+    await pickFile();
+    expect(onImport).toHaveBeenCalledWith([
+      { text: 'Why?\nBecause.', category: 'Dad jokes', source: 'Me', funnyRate: 0 },
+      { text: 'Last', category: 'Work', source: undefined, funnyRate: 0 },
+    ]);
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('2 imported, 1 skipped — row 5');
+  });
+});

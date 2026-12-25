@@ -90,7 +90,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 - `starRating.ts`: `ratingFromKey(key, current, maxStars)` and `tabbableStarIndex(rating, maxStars)`.
 - `share.ts`: `ClipboardLike`, `jokeShareUrl(origin, jokeId)`, and `copyToClipboard(text, clipboard?)`.
 - `siteUrl.ts`: `DEV_SITE_URL` (`'http://localhost:9002'`), `SiteUrlEnv`, `resolveSiteUrl(env)`, and `SITE_URL`.
-- `csv.ts`: `parseCSVLine(line)`.
+- `csv.ts`: `parseCSV(text)`, which returns `CSVRow[]` (`values`, `lineNumber`).
 - `csvReport.ts`: `SkippedRow`, `MAX_REPORTED_ROWS` (`10`), `describeSkippedRows`, `ImportSummary`, and `summarizeImport(importedCount, skipped)`.
 
 ## Invariants
@@ -213,7 +213,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 - **Site URL (`resolveSiteUrl`):**
   - Order: `NEXT_PUBLIC_SITE_URL`, then `VERCEL_PROJECT_PRODUCTION_URL`, then `VERCEL_URL`, then `DEV_SITE_URL`.
   - It prepends `https://` when no scheme is present, strips trailing slashes, and skips candidates that are empty or not valid URLs.
-- **CSV parsing:** `parseCSVLine` handles `""` escapes and tolerates unterminated quotes. Quoted fields cannot contain newlines.
+- **CSV parsing:** `parseCSV` handles `""` escapes, line breaks inside quoted fields, and any line ending. It drops blank lines; `lineNumber` is the first line of the row in the file. A quote inside an unquoted field is plain text. A quoted field runs over a line break only if its closing quote ends the field, so a stray quote damages one row, not the rest of the file.
 - **CSV report:**
   - `describeSkippedRows` names at most 10 row numbers, then adds "and N more", and de-duplicates the reasons.
   - `summarizeImport` returns one of four title and description outcomes.

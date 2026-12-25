@@ -117,7 +117,6 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const held = heldListRef.current;
     if (authLoading || held?.filters.scope !== 'user' || held.uid === user?.uid) return;
     heldListRef.current = null;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- drops data that belongs to the previous auth state, as the categories effect below does.
     setJokes(null);
     setLoadedFilters(null);
   }, [authLoading, user]);

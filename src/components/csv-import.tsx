@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast'; // Ensure this path is correct
 import { useAuth } from '@/contexts/AuthContext'; // Ensure this path is correct
 import { cn } from '@/lib/utils';
-import { parseCSVLine } from '@/lib/csv';
+import { parseCSV } from '@/lib/csv';
 import { summarizeImport, type SkippedRow } from '@/lib/csvReport';
 
 interface CSVImportProps {
@@ -25,6 +25,9 @@ interface CSVImportProps {
 
 /** Mirrors the `source.size() <= 100` create rule in `firestore.rules`. */
 const MAX_SOURCE_LENGTH = 100;
+
+/** Category and source are one-line labels everywhere else in the app. */
+const singleLine = (value = '') => value.trim().replace(/\s*\n\s*/g, ' ');
 
 const CSVImport: FC<CSVImportProps> = ({ onImport }) => {
   const { toast } = useToast();
@@ -81,19 +84,15 @@ const CSVImport: FC<CSVImportProps> = ({ onImport }) => {
       let writeStarted = false;
 
       try {
-        // Drop empty lines but keep each remaining line's original position, so
-        // a skipped row is reported by the number the user sees in their editor.
-        const lines = text
-          .split('\n')
-          .map((line, index) => ({ line, lineNumber: index + 1 }))
-          .filter((entry) => entry.line.trim() !== '');
-        if (lines.length <= 1) { // Must have headers and at least one data row
+        // Each row keeps its line number in the file, so a skipped row is
+        // reported by the number the user sees in their editor.
+        const rows = parseCSV(text);
+        if (rows.length <= 1) { // Must have headers and at least one data row
           throw new Error('CSV file needs a header row and at least one data row.');
         }
 
         // Parse header row and normalize to lowercase
-        const headerCells = parseCSVLine(lines[0].line);
-        const headers = headerCells.map(h => h.trim().toLowerCase());
+        const headers = rows[0].values.map(h => h.trim().toLowerCase());
 
         // Find indices of required and optional columns
         const textIndex = headers.indexOf('text');
@@ -112,18 +111,17 @@ const CSVImport: FC<CSVImportProps> = ({ onImport }) => {
         const skippedRows: SkippedRow[] = [];
 
         // Process data rows (starting from the second line)
-        for (const { line, lineNumber } of lines.slice(1)) {
-          const values = parseCSVLine(line);
+        for (const { values, lineNumber } of rows.slice(1)) {
           const jokeText = values[textIndex]?.trim() ?? '';
-          const category = values[categoryIndex]?.trim() ?? '';
+          const category = singleLine(values[categoryIndex]);
 
           if (!jokeText || !category) {
             skippedRows.push({ lineNumber, reason: 'missing "text" or "category"' });
-            console.warn(`Skipping row ${lineNumber}: "${line}". Ensure 'text' and 'category' are present and valid.`);
+            console.warn(`Skipping row ${lineNumber}. Ensure 'text' and 'category' are present and valid.`);
             continue;
           }
 
-          const source = sourceIndex !== -1 ? values[sourceIndex]?.trim() ?? '' : '';
+          const source = sourceIndex !== -1 ? singleLine(values[sourceIndex]) : '';
           if (source.length > MAX_SOURCE_LENGTH) {
             skippedRows.push({ lineNumber, reason: `"source" longer than ${MAX_SOURCE_LENGTH} characters` });
             console.warn(`Skipping row ${lineNumber}: source is ${source.length} characters (max ${MAX_SOURCE_LENGTH}).`);
@@ -219,7 +217,7 @@ const CSVImport: FC<CSVImportProps> = ({ onImport }) => {
         <CardTitle as="h2">Import Jokes from CSV</CardTitle>
         <CardDescription>
           Upload a CSV file with &quot;text&quot;, &quot;category&quot; columns. Optionally include &quot;funnyrate&quot; (0-5) and &quot;source&quot;.
-          Headers are case-insensitive.
+          Headers are case-insensitive. Put a joke with commas or line breaks in double quotes.
         </CardDescription>
       </CardHeader>
       <CardContent>
