@@ -131,7 +131,9 @@ export async function fetchAvoidExamples(userId?: string): Promise<string[]> {
   const pool: Exemplar[] = [];
   const [downvotes, lowRatedRead] = await Promise.all([
     userId ? fetchRecentDownvotes(userId) : Promise.resolve([]),
-    adminDb.collection('jokes').orderBy('averageRating', 'asc').limit(AVOID_POOL_SIZE).get()
+    // Bounded: unrated jokes may carry an average of 0 and would fill the page first.
+    adminDb.collection('jokes').where('averageRating', '>=', BAD.min).where('averageRating', '<=', BAD.max)
+      .orderBy('averageRating', 'asc').limit(AVOID_POOL_SIZE).get()
       .then(snapshot => { qualify(snapshot.docs, pool, BAD); return true; })
       .catch(() => false), // Avoid examples are optional context.
   ]);

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ get: vi.fn(), order: vi.fn(), limit: vi.fn(), collection: vi.fn(), where: vi.fn(), feedback: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), order: vi.fn(), limit: vi.fn(), collection: vi.fn(), where: vi.fn(), feedback: vi.fn(), band: vi.fn() }));
 vi.mock('@/lib/admin', () => ({ adminDb: { collection: mocks.collection } }));
 const doc = (id: string, overrides: Record<string, unknown> = {}) => ({ id, data: () => ({ text: `Joke ${id}`, averageRating: 4.5, ratingCount: 1, category: 'Work', ...overrides }) });
 async function fetcher() { return (await import('./jokeExemplars')).fetchJokeExemplars; }
@@ -10,7 +10,8 @@ beforeEach(() => {
   vi.resetModules(); vi.clearAllMocks();
   vi.spyOn(Math, 'random').mockReturnValue(0);
   mocks.collection.mockImplementation((name: string) => name === 'generatedJokeFeedback'
-    ? { where: mocks.where } : { orderBy: mocks.order });
+    ? { where: mocks.where } : { orderBy: mocks.order, where: mocks.band });
+  mocks.band.mockImplementation(() => ({ where: mocks.band, orderBy: mocks.order }));
   mocks.where.mockImplementation(() => ({ where: mocks.where, limit: () => ({ get: mocks.feedback }) }));
   mocks.feedback.mockResolvedValue({ docs: [] });
   mocks.order.mockReturnValue({ limit: mocks.limit });
@@ -118,6 +119,9 @@ describe('fetchAvoidExamples', () => {
       doc('blank', { averageRating: 1, text: '...' }),
     ] });
     expect(await (await avoider())()).toEqual(['Joke one', 'Joke two']);
+    // Bounded in the query: unrated jokes are stored with an average of 0, so
+    // without the bound the first 100 of them would hide every low-rated joke.
+    expect(mocks.band.mock.calls).toEqual([['averageRating', '>=', 1], ['averageRating', '<=', 2]]);
     expect(mocks.order).toHaveBeenCalledWith('averageRating', 'asc');
     expect(mocks.limit).toHaveBeenCalledWith(100);
   });

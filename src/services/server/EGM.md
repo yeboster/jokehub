@@ -31,7 +31,8 @@ Schemas, limits and types come from `@/lib/tasteProfile` and
   thumbs-down generated jokes of `userId` (`userId == userId`,
   `vote == 'down'`), then jokes rated 1-2 stars (lowest first), at most 6
   texts in total, merged through `mergeUniqueJokeTexts`. Without `userId`, no
-  downvotes are read.
+  downvotes are read. The low-rated query is bounded to averages 1-2, because
+  unrated jokes may be stored with an average of 0.
 - `fetchLibraryJokeTexts(): Promise<string[]>`: saved joke texts, newest
   `dateAdded` first, up to `JOKE_GENERATION_LIMITS.libraryJokes`.
 

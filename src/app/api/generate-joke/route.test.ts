@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   mocks.auth.mockResolvedValue({ success: true, via: 'firebase', userId: 'u' });
   mocks.rate.mockReturnValue({ allowed: true });
-  mocks.collection.mockReturnValue({ orderBy: mocks.order });
+  mocks.collection.mockReturnValue({ orderBy: mocks.order, where: () => ({ where: () => ({ orderBy: mocks.order }) }) });
   mocks.order.mockReturnValue({ limit: mocks.limit });
   mocks.limit.mockReturnValue({ get: mocks.get });
   mocks.get.mockResolvedValue({ docs: [] });
@@ -182,7 +182,7 @@ describe('generation route context', () => {
     mocks.auth.mockResolvedValue({ success: true, via, userId });
     const where = vi.fn();
     where.mockReturnValue({ where, limit: () => ({ get: async () => ({ docs: [doc('d', { jokeText: `Dud for ${userId}`, vote: 'down' })] }) }) });
-    mocks.collection.mockImplementation((name: string) => name === 'generatedJokeFeedback' ? { where } : { orderBy: mocks.order });
+    mocks.collection.mockImplementation((name: string) => name === 'generatedJokeFeedback' ? { where } : { orderBy: mocks.order, where: () => ({ where: () => ({ orderBy: mocks.order }) }) });
     expect((await POST(request({}))).status).toBe(200);
     expect(where).toHaveBeenCalledWith('userId', '==', userId);
     expect(mocks.generate.mock.calls[0][0].avoidJokes).toEqual([`Dud for ${userId}`]);
