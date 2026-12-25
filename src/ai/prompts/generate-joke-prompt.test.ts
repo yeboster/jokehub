@@ -130,7 +130,7 @@ describe('jokeGenerationPrompt', () => {
   it('offers several comic mechanisms, with wordplay as only one family', () => {
     expect(COMIC_MECHANISMS.length).toBeGreaterThanOrEqual(6);
     for (const mechanism of COMIC_MECHANISMS) expect(CRAFT_PRINCIPLES).toContain(mechanism);
-    expect(CRAFT_PRINCIPLES).toContain('A joke without a pun is just as welcome');
+    expect(CRAFT_PRINCIPLES).toMatch(/without wordplay needs a real reversal.*observation or a complaint is not a joke/);
     expect(CRAFT_PRINCIPLES).not.toContain('follow all');
   });
 
@@ -138,10 +138,19 @@ describe('jokeGenerationPrompt', () => {
     expect(CRAFT_PRINCIPLES).toMatch(/explicit request for another format, length, tone or language wins.*safety and originality always apply/);
   });
 
-  it.each([[2, 2, 1], [6, 3, 3], [10, 4, 5]])('spreads %i candidates over at least %i mechanisms and at most %i puns', (count, mechanisms, puns) => {
+  it('gives a test for wordplay that only works in one of its meanings', () => {
+    expect(CRAFT_PRINCIPLES).toMatch(/say the punchline in each meaning.*both must be something people really say/);
+  });
+
+  it('limits the openings the model overuses, for batches only', () => {
+    expect(jokeGenerationPrompt('trains', undefined, undefined, 6)).toMatch(/Open each joke differently.*"I tried to…".*at most once/);
+    expect(jokeGenerationPrompt('trains', undefined, undefined, 1)).not.toContain('Open each joke differently');
+  });
+
+  it.each([[2, 2], [6, 3], [10, 4]])('spreads %i candidates over at least %i mechanisms without capping wordplay', (count, mechanisms) => {
     const prompt = jokeGenerationPrompt('trains', undefined, undefined, count);
     expect(prompt).toContain(`at least ${mechanisms} different comic mechanisms`);
-    expect(prompt).toContain(`at most ${puns} of the ${count} should rely on a pun`);
+    expect(prompt).not.toMatch(/rely on a pun/);
     expect(prompt).toContain('Unless the request asks for one kind of joke');
   });
 

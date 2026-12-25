@@ -29,7 +29,7 @@ has no I/O.
 - Taste texts and reasons are serialized with `JSON.stringify` (`quote`). Other context lists are wrapped in literal double quotes.
 - The generator's taste section (`generatorTasteSection`) and `criticTasteSection` are empty without taste data.
 - The craft rules are defaults: they state that an explicit request for another format, length, tone or language wins over them, and that safety and originality always apply.
-- For more than one joke, the prompt asks for at least `min(4, ceil(n / 3) + 1)` different mechanisms and at most `ceil(n / 2)` puns, unless the request asks for one kind of joke.
+- For more than one joke, the prompt asks for at least `min(4, ceil(n / 3) + 1)` different mechanisms, unless the request asks for one kind of joke, and for different openings. Wordplay is not capped: about four in five of the owner's five-star jokes use it.
 - With a topic, the prompt states its own joke count wins over a number named in the topic hint.
 - The prompt asks for a `hinge` field and a `mechanism` per joke, plus one category. The joke must end on the hinge.
 

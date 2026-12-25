@@ -17,10 +17,10 @@ export const COMIC_MECHANISMS = [
 export const CRAFT_PRINCIPLES = `Craft principles — dad-joke one-liners read aloud to a mixed team at a work stand-up. These are defaults: an explicit request for another format, length, tone or language wins over them; safety and originality always apply.
 - Spoken, not read: listeners must get it on first hearing, without seeing the text. If it needs a second listen or an explanation, drop it.
 - At most 20 words in total: one line, or a question and a one-line answer. The setup fits in one breath (about 15 words) and uses everyday words.
-- Pick one comic mechanism per joke: ${COMIC_MECHANISMS.join(', ')}. A joke without a pun is just as welcome as wordplay.
+- Pick one comic mechanism per joke: ${COMIC_MECHANISMS.join(', ')}. A joke without wordplay needs a real reversal: an observation or a complaint is not a joke.
 - Build around a hinge: the word or short phrase where the surprise lands. In wordplay the hinge has two meanings (or is a natural sound-alike, a proper noun, or a literal reading of an idiom): the setup primes one meaning; the punchline lands the other. In the other mechanisms it is the word that overturns what the setup led listeners to expect.
 - The punchline lands on a common word or phrase everyone recognizes, and the twist must follow from the setup.
-- Pick the hinge first, then write the shortest setup that makes it land. In wordplay both meanings must fit naturally; if the pun needs explaining or a stretched sound-alike, drop it.
+- Pick the hinge first, then write the shortest setup that makes it land. Test wordplay: say the punchline in each meaning; both must be something people really say. "The tailor was sew tired" fails, because nobody is "sew" anything.
 - The hinge is the final word or phrase. Nothing comes after the hinge: no explanation, no tag line, no "of course".
 - A question-and-answer joke needs a real twist in the answer, not just a word related to the question.
 - Sound-alike puns work aloud; avoid wordplay that only works in writing (spelling, capitals, punctuation, how a word looks).
@@ -146,7 +146,7 @@ export const jokeGenerationPrompt = (
   prompt += generatorTasteSection(taste);
 
   if (n > 1) {
-    prompt += `\n\nUnless the request asks for one kind of joke, spread the batch over at least ${Math.min(4, Math.ceil(n / 3) + 1)} different comic mechanisms; at most ${Math.ceil(n / 2)} of the ${n} should rely on a pun (double meaning or sound-alike).`;
+    prompt += `\n\nUnless the request asks for one kind of joke, spread the batch over at least ${Math.min(4, Math.ceil(n / 3) + 1)} different comic mechanisms. Open each joke differently: use "I tried to…", "My friend quit…" and "Never … They always…" at most once each.`;
   }
 
   prompt += `\n\nFor each of the ${n} ${noun}:
