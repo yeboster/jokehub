@@ -110,11 +110,37 @@ export function writeStoredDraft(storage: StorageLike | null, uid: string, draft
   } catch { /* best-effort */ }
 }
 
-/** Sign-out: drop every account's batches and form drafts kept in this tab. */
+/** The assistant's controls, except the model, which is remembered across visits. */
+const StudioSettingsSchema = z.object({
+  topicHint: z.string().max(JOKE_GENERATION_LIMITS.topicHintChars),
+  mode: z.enum(JOKE_MODES),
+  count: z.union([z.literal(3), z.literal(5)]),
+  temperature: z.number().min(0).max(2),
+  useTasteProfile: z.boolean(),
+});
+export type StudioSettings = z.infer<typeof StudioSettingsSchema>;
+export const DEFAULT_STUDIO_SETTINGS: StudioSettings = { topicHint: '', mode: 'original', count: 3, temperature: 0.8, useTasteProfile: true };
+
+export function studioSettingsKey(uid: string) { return `jokehub:studio-settings:${uid}`; }
+
+export function readStoredSettings(storage: StorageLike | null, uid: string): StudioSettings {
+  try {
+    const parsed = StudioSettingsSchema.safeParse(JSON.parse(storage?.getItem(studioSettingsKey(uid)) ?? 'null'));
+    return parsed.success ? parsed.data : DEFAULT_STUDIO_SETTINGS;
+  } catch {
+    return DEFAULT_STUDIO_SETTINGS;
+  }
+}
+
+export function writeStoredSettings(storage: StorageLike | null, uid: string, settings: StudioSettings) {
+  try { storage?.setItem(studioSettingsKey(uid), JSON.stringify(settings)); } catch { /* best-effort */ }
+}
+
+/** Sign-out: drop every account's batches, form drafts and settings kept in this tab. */
 export function clearAllStoredBatches(storage: Pick<Storage, 'key' | 'length' | 'removeItem'> | null) {
   try {
     if (!storage) return;
-    const prefixes = [studioBatchesKey(''), studioDraftKey('')];
+    const prefixes = [studioBatchesKey(''), studioDraftKey(''), studioSettingsKey('')];
     const keys: string[] = [];
     for (let index = 0; index < storage.length; index++) {
       const key = storage.key(index);

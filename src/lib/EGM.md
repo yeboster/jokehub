@@ -62,7 +62,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 - `studioBatches.ts`:
   - Constants: `STUDIO_BATCH_LIMIT` (`5`) and `STUDIO_BATCH_MAX` (`20`). Past the limit, `prependBatch` drops the oldest batches whose jokes are all saved. A batch with an unsaved joke goes only past the maximum. `savesInFlight` is a module-level `Set` of the card ids whose save is still running in this tab.
   - Types: `StudioJoke`, `StudioJokeStatus`, `StudioBatch`, and `StorageLike`.
-  - Storage functions: `studioBatchesKey(uid)`, `sessionStorageOrNull()`, `readStoredBatches`, `writeStoredBatches`, `studioDraftKey(uid)`, `readStoredDraft`, `writeStoredDraft`, and `clearAllStoredBatches`.
+  - Storage functions: `studioBatchesKey(uid)`, `sessionStorageOrNull()`, `readStoredBatches`, `writeStoredBatches`, `studioDraftKey(uid)`, `readStoredDraft`, `writeStoredDraft`, `studioSettingsKey(uid)`, `readStoredSettings` (falls back to `DEFAULT_STUDIO_SETTINGS`), `writeStoredSettings`, and `clearAllStoredBatches`.
   - Other functions: `prependBatch`, `isBatchListFull` (the next batch would push out unsaved jokes), `restoreBatch` (undo of a removal, newest first), `recentGeneratedHistory`, `shortBatchNotice(returned, requested)` (null for a full batch), and `studioId(prefix)`.
 
 ### Feed filters (URL-derived)
@@ -236,7 +236,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 - **`feedReturn.ts`:** reads and writes the `jokehub:last-feed-url` key on a storage object the caller passes in. The scroll position and the request to reopen there are module state, so a reload forgets them; `takeFeedPosition` clears the request.
 - **`browserStorage.ts`:** accesses `window.sessionStorage`.
 - **`studioBatches.ts`:**
-  - Batches are read and written under `jokehub:studio-batches:<uid>`, and the form draft under `jokehub:studio-draft:<uid>`.
+  - Batches are read and written under `jokehub:studio-batches:<uid>`, the form draft under `jokehub:studio-draft:<uid>`, and the assistant's settings under `jokehub:studio-settings:<uid>`.
   - `studioId` increments a module-level counter and reads `Date.now()` and `Math.random()`.
 - **`share.ts`:** `copyToClipboard` calls `writeText` on the clipboard object passed in.
 - **`generationProgress.ts`:** `readGenerationStream` consumes the given `ReadableStream`, calls `onFrame` for each frame, and cancels the reader in `finally`.

@@ -12,7 +12,7 @@ import { useJokes } from '@/contexts/JokeContext';
 import Header from '@/components/header';
 import AddJokeForm, { type JokeFormDraft, type JokeFormPrefill, type JokeFormValues } from '@/components/add-joke-form';
 import PageLoading from '@/components/PageLoading';
-import GenerationControls, { type StudioCount } from '@/components/joke-studio/GenerationControls';
+import GenerationControls from '@/components/joke-studio/GenerationControls';
 import GeneratedBatch, { modelLabel } from '@/components/joke-studio/GeneratedBatch';
 import SamplesPanel from '@/components/joke-studio/SamplesPanel';
 import TastePanel from '@/components/joke-studio/TastePanel';
@@ -28,7 +28,7 @@ import { useRememberedModel } from '@/hooks/useRememberedModel';
 import { useStudioBatches } from '@/hooks/useStudioBatches';
 import { normalizeJokeKey, type JokeMode } from '@/lib/jokeGenerationContract';
 import { GENERATION_STAGE_LABELS } from '@/lib/generationProgress';
-import { clearAllStoredBatches, isBatchListFull, readStoredDraft, recentGeneratedHistory, savesInFlight, sessionStorageOrNull, studioDraftKey, studioId, writeStoredDraft, type StudioBatch, type StudioJoke } from '@/lib/studioBatches';
+import { clearAllStoredBatches, isBatchListFull, readStoredDraft, readStoredSettings, recentGeneratedHistory, savesInFlight, sessionStorageOrNull, studioDraftKey, studioId, writeStoredDraft, writeStoredSettings, type StudioBatch, type StudioJoke, type StudioSettings } from '@/lib/studioBatches';
 import type { FeedbackUpsertInput, FeedbackVote } from '@/lib/tasteProfile';
 
 const AI_SOURCE = 'AI Assistant';
@@ -45,7 +45,7 @@ function batchContext(batch: Pick<StudioBatch, 'mode' | 'model' | 'topicHint' | 
 
 export default function AddJokePage() {
   const { user, loading } = useAuth();
-  // Signing out on this page drops the batches and form draft kept in this tab.
+  // Signing out on this page drops the batches, form draft and settings kept in this tab.
   const signedIn = useRef(false);
   useEffect(() => {
     if (user) signedIn.current = true;
@@ -115,11 +115,11 @@ function JokeStudio({ user }: { user: User }) {
   const { toast } = useToast();
 
   const [model, chooseModel] = useRememberedModel();
-  const [temperature, setTemperature] = useState(0.8);
-  const [topicHint, setTopicHint] = useState('');
-  const [mode, setMode] = useState<JokeMode>('original');
-  const [count, setCount] = useState<StudioCount>(3);
-  const [useTasteProfile, setUseTasteProfile] = useState(true);
+  // Kept for the tab: a visit to a saved joke must not reset the next batch.
+  const [settings, setSettings] = useState(() => readStoredSettings(sessionStorageOrNull(), user.uid));
+  useEffect(() => { writeStoredSettings(sessionStorageOrNull(), user.uid, settings); }, [user.uid, settings]);
+  const changeSettings = (change: Partial<StudioSettings>) => setSettings(previous => ({ ...previous, ...change }));
+  const { temperature, topicHint, mode, count, useTasteProfile } = settings;
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [prefill, setPrefill] = useState<JokeFormPrefill | null>(null);
   const [formSaving, setFormSaving] = useState(false);
@@ -463,11 +463,11 @@ function JokeStudio({ user }: { user: User }) {
               <CardContent className="space-y-6">
                 <GenerationControls
                   model={model} onModelChange={chooseModel}
-                  temperature={temperature} onTemperatureChange={setTemperature}
-                  topicHint={topicHint} onTopicHintChange={setTopicHint}
-                  mode={mode} onModeChange={setMode}
-                  count={count} onCountChange={setCount}
-                  useTasteProfile={useTasteProfile} onUseTasteProfileChange={setUseTasteProfile}
+                  temperature={temperature} onTemperatureChange={value => changeSettings({ temperature: value })}
+                  topicHint={topicHint} onTopicHintChange={value => changeSettings({ topicHint: value })}
+                  mode={mode} onModeChange={value => changeSettings({ mode: value })}
+                  count={count} onCountChange={value => changeSettings({ count: value })}
+                  useTasteProfile={useTasteProfile} onUseTasteProfileChange={value => changeSettings({ useTasteProfile: value })}
                   isGenerating={isGenerating} onGenerate={handleGenerate} onCancel={generation.cancel}
                   generateButtonRef={generateButton}
                 />

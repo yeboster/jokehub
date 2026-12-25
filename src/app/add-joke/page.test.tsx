@@ -814,3 +814,27 @@ describe('unsaved form text', () => {
     expect(draft()).toBe(expected);
   });
 });
+
+describe('generation settings', () => {
+  const topicField = () => container.querySelector('#ai-topic-hint-page') as HTMLInputElement;
+  const radio = (value: string) => container.querySelector<HTMLButtonElement>(`[role="radio"][value="${value}"]`)!;
+  const leave = async () => { await settle(() => root.unmount()); root = createRoot(container); };
+  it('come back after a visit to a saved joke, per user, and sign-out drops them', async () => {
+    await render();
+    await settle(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(topicField(), 'cats'); topicField().dispatchEvent(new Event('input', { bubbles: true })); });
+    await settle(() => radio('classic').click());
+    await settle(() => radio('5').click());
+    await settle(() => (container.querySelector('#use-taste-profile') as HTMLButtonElement).click());
+    await leave(); await render(); await generate();
+    expect(bodies()[0]).toMatchObject({ topicHint: 'cats', mode: 'classic', count: 5, temperature: 0.8, useTasteProfile: false });
+    mocks.auth.user = user('b'); await render();
+    expect(topicField().value).toBe('');
+    mocks.auth.user = null; await render();
+    expect(Object.keys(sessionStorage)).toEqual([]);
+  });
+  it.each(['{oops', '{"topicHint":"cats","mode":"classic","count":500,"temperature":0.8,"useTasteProfile":true}'])('fall back to the defaults when stored as %s', async stored => {
+    sessionStorage.setItem('jokehub:studio-settings:a', stored);
+    await render(); await generate();
+    expect(bodies()[0]).toMatchObject({ topicHint: '', mode: 'original', count: 3 });
+  });
+});

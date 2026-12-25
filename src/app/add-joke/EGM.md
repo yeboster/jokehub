@@ -17,7 +17,8 @@ The `/add-joke` route, called the "joke studio" in the UI. It has a manual add-j
 
 ## Invariants
 - The session component is keyed by uid, so a user change remounts the studio and its local state.
-- When a previously signed-in user signs out, `clearAllStoredBatches(sessionStorageOrNull())` drops the batches and form drafts kept in this tab.
+- When a previously signed-in user signs out, `clearAllStoredBatches(sessionStorageOrNull())` drops the batches, form drafts and assistant settings kept in this tab.
+- Topic, style, count, temperature and the taste switch are kept per uid in `sessionStorage`, so they survive a visit to a saved joke. The model is remembered separately (`useRememberedModel`).
 - A card can be saved only while its status is `'idle'` and no save is in flight for it (the module-level `savesInFlight` set in `studioBatches.ts`).
 - A save that finishes after the user left the studio still marks its card (saved or idle again) and records its feedback; only the toast is skipped.
 - Feedback writes for each card are serialized through `feedbackQueue`. Each write sends the card's full desired state from `desiredFeedback`.
