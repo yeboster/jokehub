@@ -12,7 +12,8 @@ has no I/O.
 
 - `generate-joke-prompt.ts:COMIC_MECHANISMS`: the shared mechanism vocabulary, used by the generator's `mechanism` field and the critic's `mechanismKey`.
 - `generate-joke-prompt.ts:CRAFT_PRINCIPLES`: string of dad-joke one-liner defaults (one comic mechanism per joke, at most 20 words, hinge last, no exclamation marks or quote/asterisk/emoji pun markers).
-- `generate-joke-prompt.ts:CLICHE_BLACKLIST`: string listing tired premises to avoid unless the user explicitly asks.
+- `generate-joke-prompt.ts:CLICHE_BLACKLIST`: string listing tired premises to avoid unless the user explicitly asks. It names every `STOCK_JOKES` premise.
+- `stock-jokes.ts:STOCK_JOKES`: famous jokes as `{ premise, cues }`. `premise` goes into the prompts; `cues` (lowercase base words that together identify the joke: subject plus punchline) drive the `stock-joke` lint check in `../flows/joke-lint.ts`.
 - `generate-joke-prompt.ts:systemInstruction`: generator system prompt; embeds `CRAFT_PRINCIPLES`, `CLICHE_BLACKLIST`, and a general-audience safety line.
 - `generate-joke-prompt.ts:criticTasteSection(taste: TasteProfile | undefined): string` (the parameter is required; pass `undefined` explicitly): critic-side taste guidance (loved and disliked jokes). Returns `''` when `taste` is absent or `isEmptyTasteProfile(taste)` is true.
 - `generate-joke-prompt.ts:topUpSection(accepted, rejected): string`: appended to the user prompt of a top-up round; lists accepted jokes and rejected `{ text, reason }` pairs as reference data.

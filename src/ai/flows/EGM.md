@@ -55,7 +55,7 @@ routes `src/app/api/generate-joke/route.ts` and
 
 ### `joke-lint.ts`
 
-- `lintJoke(text, hinge?, { freeFormat = false }?): JokeLintIssue[]`. Issues are `'too-long' | 'exclamation' | 'marked-pun' | 'trailing-explanation'`.
+- `lintJoke(text, hinge?, { freeFormat = false }?): JokeLintIssue[]`. Issues are `'too-long' | 'exclamation' | 'marked-pun' | 'trailing-explanation' | 'stock-joke'`.
 - `MAX_JOKE_WORDS = 20`.
 
 ### `generation-errors.ts`
@@ -140,6 +140,7 @@ routes `src/app/api/generate-joke/route.ts` and
   - `exclamation`: the text contains `!` or `！`.
   - `marked-pun`: one to three words wrapped in single quotes or asterisks. Double quotes are ignored.
   - `trailing-explanation`: more than 3 words after the last occurrence of the hinge.
+  - `stock-joke`: every cue word of one entry in `STOCK_JOKES` (`../prompts/stock-jokes.ts`) appears, alone or with `-s`, `-es`, `-ed` or `-ing`. Applies in every mode and format. It costs points only; the critic decides whether the joke is original.
 
 ### Errors (`generation-errors.ts`)
 

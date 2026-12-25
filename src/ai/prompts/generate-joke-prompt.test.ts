@@ -10,6 +10,7 @@ import {
   systemInstruction,
   topUpSection,
 } from './generate-joke-prompt';
+import { STOCK_JOKES } from './stock-jokes';
 import { emptyTasteProfile, type TasteProfile } from '@/lib/tasteProfile';
 
 const taste: TasteProfile = {
@@ -159,6 +160,10 @@ describe('jokeGenerationPrompt', () => {
     expect(CLICHE_BLACKLIST).toMatch(/knock-knock.*are fine when the premise is fresh/);
     expect(CLICHE_BLACKLIST).not.toMatch(/"Knock knock…" format|walks into a bar…" setups/);
     expect(CRAFT_PRINCIPLES).not.toContain('Did you hear about');
+  });
+
+  it('names every stock joke the lint check looks for, so generator and critic know them', () => {
+    for (const { premise } of STOCK_JOKES) expect(CLICHE_BLACKLIST).toContain(premise);
   });
 
   it('asks for the hinge as its own field so the model commits to it before the joke', () => {

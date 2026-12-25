@@ -1,6 +1,7 @@
+import { STOCK_JOKES } from '@/ai/prompts/stock-jokes';
 import { normalizeJokeKey } from '@/lib/jokeGenerationContract';
 
-export type JokeLintIssue = 'too-long' | 'exclamation' | 'marked-pun' | 'trailing-explanation';
+export type JokeLintIssue = 'too-long' | 'exclamation' | 'marked-pun' | 'trailing-explanation' | 'stock-joke';
 
 export const MAX_JOKE_WORDS = 20;
 /** Words allowed after the hinge before it reads as an explanation ("…, of course"). */
@@ -18,6 +19,15 @@ function wordCount(text: string): number {
 function hasMarkedPun(text: string): boolean {
   return [...text.matchAll(SINGLE_QUOTED), ...text.matchAll(ASTERISKED)]
     .some(match => wordCount(match[1]) >= 1 && wordCount(match[1]) <= 3);
+}
+
+const INFLECTIONS = ['', 's', 'es', 'ed', 'ing'];
+
+/** A famous joke retold: every cue of one stock joke appears, inflected or not. */
+function isStockJoke(text: string): boolean {
+  // Hyphenated words count both joined and split: "anti-gravity" is written either way.
+  const words = new Set(`${normalizeJokeKey(text)} ${normalizeJokeKey(text.replace(/[-‐‑]/gu, ' '))}`.split(' '));
+  return STOCK_JOKES.some(({ cues }) => cues.every(cue => INFLECTIONS.some(ending => words.has(cue + ending))));
 }
 
 function wordsAfterHinge(text: string, hinge: string): number | null {
@@ -40,5 +50,6 @@ export function lintJoke(text: string, hinge?: string, { freeFormat = false } = 
   if (hasMarkedPun(text)) issues.push('marked-pun');
   const after = hinge && !freeFormat ? wordsAfterHinge(text, hinge) : null;
   if (after !== null && after > MAX_WORDS_AFTER_HINGE) issues.push('trailing-explanation');
+  if (isStockJoke(text)) issues.push('stock-joke');
   return issues;
 }

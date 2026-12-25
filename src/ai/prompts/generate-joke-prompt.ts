@@ -1,4 +1,5 @@
 import type { JokeMode } from '@/lib/jokeGenerationContract';
+import { STOCK_JOKES } from './stock-jokes';
 import { isEmptyTasteProfile, type TasteExample, type TasteProfile } from '@/lib/tasteProfile';
 
 /** Shared vocabulary for the generator's `mechanism` and the critic's `mechanismKey`, so repeats are comparable. */
@@ -34,7 +35,7 @@ export const CRAFT_PRINCIPLES = `Craft principles — dad-joke one-liners read a
  * the user rates fresh bar, "did you hear" and knock-knock jokes highly.
  */
 export const CLICHE_BLACKLIST = `Tired premises — do not use these unless the user explicitly asks:
-- Chicken crossing the road; computer cold because it left its Windows open; elephant afraid of the mouse; atoms make everything up; scarecrow outstanding in his field; skeleton with no guts; the anti-gravity book that is impossible to put down.
+- Famous jokes, reworded or not: ${STOCK_JOKES.map(joke => joke.premise).join('; ')}.
 - Jokes about being an AI or a chatbot.
 - Generic "[noun] is just a [noun]" definitions.
 Classic formats (question and answer, "walks into a bar", "did you hear about", knock-knock) are fine when the premise is fresh.`;
