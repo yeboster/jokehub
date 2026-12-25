@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { BookmarkPlus, Loader2, Star, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,6 +16,7 @@ export default function SamplesPanel({ samples: api }: { samples: JokeSamplesApi
   const [text, setText] = useState('');
   const [note, setNote] = useState('');
   const baseId = useId();
+  const panel = useRef<HTMLDivElement>(null);
   const { samples, status } = api;
   const full = samples.length >= TASTE_LIMITS.maxSamples;
   const adding = api.isAdding(text);
@@ -28,8 +29,11 @@ export default function SamplesPanel({ samples: api }: { samples: JokeSamplesApi
     if (outcome === 'created' || outcome === 'existing') { setText(''); setNote(''); }
   };
 
+  // The retry button goes away; keep keyboard focus in the panel.
+  const retry = () => { panel.current?.focus(); void api.load(); };
+
   return (
-    <Card>
+    <Card ref={panel} tabIndex={-1} className="outline-none">
       <CardHeader>
         <CardTitle as="h2" className="flex items-center text-lg">
           <BookmarkPlus className="mr-2 h-5 w-5 text-primary" /> Samples
@@ -39,7 +43,14 @@ export default function SamplesPanel({ samples: api }: { samples: JokeSamplesApi
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <p className="text-sm text-muted-foreground">{samples.length} of {TASTE_LIMITS.maxSamples} samples</p>
+        {status === 'loading' && <p className="text-sm text-muted-foreground">Loading samples…</p>}
+        {status === 'ready' && <p className="text-sm text-muted-foreground">{samples.length} of {TASTE_LIMITS.maxSamples} samples</p>}
+        {status === 'error' && (
+          <div role="alert" className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
+            <p>Couldn&apos;t load your samples.</p>
+            <Button variant="outline" size="sm" onClick={retry}>Retry loading samples</Button>
+          </div>
+        )}
 
         <form onSubmit={submit} className="space-y-2">
           <Label htmlFor={`${baseId}-text`}>New sample</Label>
@@ -73,17 +84,10 @@ export default function SamplesPanel({ samples: api }: { samples: JokeSamplesApi
           {api.importing ? 'Importing…' : 'Import my 5-star jokes'}
         </Button>
 
-        {status === 'loading' && <p className="text-sm text-muted-foreground">Loading samples…</p>}
-        {status === 'error' && (
-          <div role="alert" className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
-            <p>Couldn&apos;t load your samples.</p>
-            <Button variant="outline" size="sm" onClick={() => { void api.load(); }}>Retry loading samples</Button>
-          </div>
-        )}
         {status === 'ready' && samples.length === 0 && (
           <p className="text-sm text-muted-foreground">No samples yet. Add one above or from a generated joke.</p>
         )}
-        {samples.length > 0 && (
+        {status === 'ready' && samples.length > 0 && (
           <ul className="space-y-2">
             {samples.map(sample => {
               const textId = `${baseId}-${sample.id}`;

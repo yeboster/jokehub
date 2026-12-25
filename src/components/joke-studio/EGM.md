@@ -61,7 +61,8 @@ Every component file has `"use client"`.
   - Reset requires confirmation in an `AlertDialog`, and `onReset` is called only when `await api.reset()` returns a truthy value.
   - `onRemoved` is called only when `await api.remove(item)` returns a truthy value.
   - The remove button is disabled while `api.removing.has(item.id)`. [TastePanel.tsx]
-- Load errors: in both panels they render in a `role="alert"` box with a retry button [SamplesPanel.tsx, TastePanel.tsx].
+- Counts and lists in both panels show only when `status === 'ready'`, so a loading or failed list never reads as empty. The feedback list toggle is disabled until then.
+- Load errors: in both panels they render in a `role="alert"` box with a retry button, which moves focus to the panel [SamplesPanel.tsx, TastePanel.tsx].
 
 ## Side Effects
 

@@ -136,4 +136,34 @@ describe('samples panel', () => {
     await settle(() => button('Retry loading samples').click());
     expect(items()).toHaveLength(1);
   });
+
+  it('claims no count while samples load or after they failed, and keeps focus on retry', async () => {
+    let fail!: (reason: unknown) => void;
+    mocks.taste.listSamples.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    await settle(() => root.render(<Harness />));
+    expect(container.textContent).toContain('Loading samples…');
+    expect(container.textContent).not.toContain('of 50 samples');
+    await settle(() => fail(new Error('down')));
+    expect(container.textContent).not.toContain('of 50 samples');
+    const retry = button('Retry loading samples');
+    retry.focus();
+    await settle(() => retry.click());
+    expect(container.contains(document.activeElement)).toBe(true);
+    expect(container.textContent).toContain('1 of 50 samples');
+  });
+
+  it('keeps a sample added from a card while the list was loading', async () => {
+    let load!: (value: unknown) => void;
+    mocks.taste.listSamples.mockReturnValueOnce(new Promise(resolve => { load = resolve; }))
+      .mockResolvedValueOnce([sample('From a card'), sample('Existing joke')]);
+    let api!: ReturnType<typeof useJokeSamples>;
+    const keep = (value: typeof api) => { api = value; };
+    function Adder({ onApi }: { onApi: typeof keep }) { const value = useJokeSamples(user); onApi(value); return <SamplesPanel samples={value} />; }
+    await settle(() => root.render(<Adder onApi={keep} />));
+    await settle(() => { void api.add('From a card'); });
+    expect(container.textContent).not.toContain('of 50 samples');
+    await settle(() => load([sample('Existing joke')]));
+    expect(items().map(item => item.textContent)).toEqual([expect.stringContaining('From a card'), expect.stringContaining('Existing joke')]);
+    expect(container.textContent).toContain('2 of 50 samples');
+  });
 });

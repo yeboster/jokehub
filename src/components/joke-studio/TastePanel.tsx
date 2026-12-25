@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Brain, Loader2, X } from 'lucide-react';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -27,15 +27,21 @@ export default function TastePanel({ feedback: api, onRemoved, onReset }: Props)
   const baseId = useId();
   const listId = `${baseId}-list`;
   const { counts, feedback, status } = api;
+  const ready = status === 'ready';
+  const panel = useRef<HTMLDivElement>(null);
+  // The retry button goes away; keep keyboard focus in the panel.
+  const retry = () => { panel.current?.focus(); void api.load(); };
 
   return (
-    <Card>
+    <Card ref={panel} tabIndex={-1} className="outline-none">
       <CardHeader>
         <CardTitle as="h2" className="flex items-center text-lg">
           <Brain className="mr-2 h-5 w-5 text-primary" /> What the AI learns
         </CardTitle>
         <CardDescription className="text-sm">
-          Learning from {plural(counts.liked, 'like')} and {plural(counts.disliked, 'dislike')}.
+          {ready
+            ? `Learning from ${plural(counts.liked, 'like')} and ${plural(counts.disliked, 'dislike')}.`
+            : 'Your likes and dislikes steer later batches.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -43,17 +49,17 @@ export default function TastePanel({ feedback: api, onRemoved, onReset }: Props)
         {status === 'error' && (
           <div role="alert" className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
             <p>Couldn&apos;t load your feedback.</p>
-            <Button variant="outline" size="sm" onClick={() => { void api.load(); }}>Retry loading feedback</Button>
+            <Button variant="outline" size="sm" onClick={retry}>Retry loading feedback</Button>
           </div>
         )}
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(value => !value)}>
-            {open ? 'Hide your feedback' : 'Your feedback'} ({feedback.length})
+          <Button variant="outline" size="sm" aria-expanded={open} aria-controls={listId} disabled={!ready} onClick={() => setOpen(value => !value)}>
+            {open ? 'Hide your feedback' : 'Your feedback'}{ready && ` (${feedback.length})`}
           </Button>
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button variant="outline" size="sm" disabled={api.resetting || status !== 'ready'}>
+              <Button variant="outline" size="sm" disabled={api.resetting || !ready}>
                 {api.resetting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Reset feedback
               </Button>
@@ -74,7 +80,7 @@ export default function TastePanel({ feedback: api, onRemoved, onReset }: Props)
         </div>
 
         <div id={listId} hidden={!open}>
-          {open && (feedback.length === 0 ? (
+          {open && ready && (feedback.length === 0 ? (
             <p className="text-sm text-muted-foreground">No feedback yet. Vote on or save generated jokes.</p>
           ) : (
             <ul className="space-y-2">
