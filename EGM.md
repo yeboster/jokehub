@@ -73,10 +73,10 @@ models in the joke studio (`/add-joke`). The hand-written
   `{jokeId}_{userId}` of its author.
 - A `jokeRatings` document can be deleted by the rating's owner or by the owner
   of the rated joke (checked with a `get()` of `jokes/{jokeId}`).
-- `generatedJokeFeedback` and `users/{uid}/jokeSamples` have no rule matches and
+- `generatedJokeFeedback`, `users/{uid}/jokeSamples` and `serverUsage` have no rule matches and
   are reachable only through the Admin SDK in API routes
   (`src/services/server/tasteStore.ts`; `src/services/server/jokeExemplars.ts`
-  also reads `generatedJokeFeedback`).
+  also reads `generatedJokeFeedback`; `src/lib/aiDailyCap.ts` owns `serverUsage`).
 - Admin credentials and server-only modules (`src/lib/admin.ts`,
   `src/ai/ai-instance.ts`, `src/services/server/`) stay out of client bundles;
   `src/ai/models.ts` is imported by client components and must stay free of
@@ -88,7 +88,9 @@ models in the joke studio (`/add-joke`). The hand-written
   directly.
 - API routes authenticate themselves through `src/lib/auth.ts`
   (`verifyApiToken`, `verifyRequestAuth`) or `src/lib/userRouteGuard.ts`
-  (`requireUser`); rate limits are per process and in memory.
+  (`requireUser`); per-user rate limits are per process and in memory;
+  the optional app-wide daily AI cap (`src/lib/aiDailyCap.ts`) is counted in
+  Firestore.
   `verifyApiToken` accepts only the shared service token `JOKEHUB_API_TOKEN`
   (used by `/api/jokes/add` and `/api/jokes/top`). `verifyRequestAuth`
   accepts a Firebase ID token or that same service token; a service-token
@@ -102,7 +104,7 @@ models in the joke studio (`/add-joke`). The hand-written
 ## Global Side Effects
 
 - Firestore (`jokes`, `categories`, `jokeRatings`, `generatedJokeFeedback`,
-  `users/{uid}/jokeSamples`, `migrations`) through the client SDK, the Admin
+  `users/{uid}/jokeSamples`, `serverUsage`, `migrations`) through the client SDK, the Admin
   SDK and the migration runner.
 - Firebase Auth (email/password) in the browser; ID-token or service-token
   verification in API routes.
@@ -115,7 +117,8 @@ models in the joke studio (`/add-joke`). The hand-written
   `NEXT_PUBLIC_FIREBASE_*` (`src/lib/firebase.ts`); `NEXT_PUBLIC_SITE_URL`,
   `VERCEL_PROJECT_PRODUCTION_URL`, `VERCEL_URL` (`src/lib/siteUrl.ts`);
   `JOKEHUB_JARVIS_USER_ID` (`src/app/api/jokes/add/route.ts`);
-  `JOKEHUB_ENABLE_JOKE_REPAIR` (`src/app/api/generate-joke/route.ts`).
+  `JOKEHUB_ENABLE_JOKE_REPAIR` (`src/app/api/generate-joke/route.ts`);
+  `JOKEHUB_AI_DAILY_LIMIT` (`src/lib/aiDailyCap.ts`).
 - Firestore rules and index deployment through the Firebase Rules and Firestore
   Admin REST APIs (`scripts/firestore-deploy.ts`).
 - Browser storage: `localStorage` (remembered studio model, and the

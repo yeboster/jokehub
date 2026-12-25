@@ -43,8 +43,8 @@ vi.mock('firebase/firestore', () => ({
 
 vi.mock('@/services/categoryService', () => ({ ensureCategoryExists: vi.fn(async (name: string) => name.trim()) }));
 
-import { addJoke, buildJokesQuery, fetchJokes } from '@/services/jokeService';
-import { addDoc, getDocs, query as queryFactory } from 'firebase/firestore';
+import { addJoke, buildJokesQuery, fetchJokes, importJokes } from '@/services/jokeService';
+import { addDoc, getDocs, query as queryFactory, writeBatch } from 'firebase/firestore';
 
 /** The default page size baked into `jokeService`. */
 const PAGE_SIZE = 12;
@@ -456,5 +456,24 @@ describe('addJoke', () => {
     vi.mocked(addDoc).mockResolvedValueOnce({ id: 'new-joke-id' } as Awaited<ReturnType<typeof addDoc>>);
     await expect(addJoke({ text: 'A joke', category: ' Work ', source: 'AI Assistant' }, 'user-1')).resolves.toBe('new-joke-id');
     expect(vi.mocked(addDoc).mock.calls.at(-1)?.[1]).toMatchObject({ text: 'A joke', category: 'Work', source: 'AI Assistant', userId: 'user-1' });
+  });
+
+  // The "Unrated" filter queries `ratingCount == 0`, which a missing field never matches.
+  it.each([
+    ['added', async () => {
+      await addJoke({ text: 'A joke', category: 'Work' }, 'user-1');
+      return vi.mocked(addDoc).mock.calls.at(-1)?.[1];
+    }],
+    ['imported', async () => {
+      const set = vi.fn();
+      vi.mocked(writeBatch).mockReturnValueOnce({ set, commit: vi.fn() } as unknown as ReturnType<typeof writeBatch>);
+      await importJokes([{ text: 'A joke', category: 'Work', funnyRate: 3 }], 'user-1');
+      return set.mock.calls[0][1];
+    }],
+  ])('gives an %s joke empty rating totals, so the Unrated filter finds it', async (_how, save) => {
+    vi.mocked(addDoc).mockResolvedValue({ id: 'id' } as Awaited<ReturnType<typeof addDoc>>);
+    const saved = await save();
+    expect(saved).toMatchObject({ ratingCount: 0, ratingSum: 0 });
+    expect(saved).not.toHaveProperty('averageRating');
   });
 });

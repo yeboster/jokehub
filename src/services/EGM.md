@@ -116,7 +116,9 @@ Admin-SDK (server-only) operations live in the `server/` subdirectory.
   itself last.
 - New jokes (`addJoke`, `importJokes`) get `dateAdded: Timestamp.now()`,
   `used: false`, `userId`, `keywords: generateKeywords(text)`, `source`
-  default `''`, `funnyRate` default 0.
+  default `''`, `funnyRate` default 0, and `ratingCount` and `ratingSum` 0,
+  but no `averageRating`. Jokes saved before the totals were added lack them until their
+  first rating, so the server-side Unrated filter (`ratingCount == 0`) misses them.
 - Ratings: one document per user per joke (`ratingDocId`). `stars` must be
   1-5 and `comment` at most 1000 characters, else `submitUserRating` throws.
   It also throws `Joke ${jokeId} not found.` when the joke document is

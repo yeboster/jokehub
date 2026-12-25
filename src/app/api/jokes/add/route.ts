@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyApiToken } from '@/lib/auth';
 import { adminDb } from '@/lib/admin';
 import { readJson } from '@/lib/requestBody';
-import { generateKeywords } from '@/lib/text';
+import { generateKeywords, reuseCasing } from '@/lib/text';
 import { z } from 'zod';
 import { FieldValue } from 'firebase-admin/firestore';
 
@@ -44,23 +44,40 @@ export async function POST(request: NextRequest) {
     // Generate keywords from text
     const keywords = generateKeywords(text);
 
-    // Add joke using Admin SDK (bypasses security rules)
+    // Add joke using Admin SDK (bypasses security rules). The category goes with
+    // it, like every save in the app: the owner's category list and the feed's
+    // category filter read the `categories` collection. One transaction, so
+    // simultaneous adds cannot create the same category twice.
     const jokeRef = adminDb.collection('jokes').doc();
-    await jokeRef.set({
-      text,
-      category,
-      source: source || 'Jarvis AI',
-      userId,
-      funnyRate: 0,
-      averageRating: 0,
-      ratingCount: 0,
-      ratingSum: 0,
-      dateAdded: FieldValue.serverTimestamp(),
-      used: false,
-      keywords,
+    const categories = adminDb.collection('categories');
+    const savedCategory = await adminDb.runTransaction(async (tx) => {
+      const owned = await tx.get(categories.where('userId', '==', userId));
+      const names = owned.docs
+        .map((doc) => doc.data().name)
+        .filter((name): name is string => typeof name === 'string' && name.trim() !== '')
+        .map((name) => name.trim())
+        .sort();
+      const name = reuseCasing(category, names);
+      if (!names.includes(name)) {
+        tx.set(categories.doc(), { name, userId });
+      }
+      tx.set(jokeRef, {
+        text,
+        category: name,
+        source: source || 'Jarvis AI',
+        userId,
+        funnyRate: 0,
+        averageRating: 0,
+        ratingCount: 0,
+        ratingSum: 0,
+        dateAdded: FieldValue.serverTimestamp(),
+        used: false,
+        keywords,
+      });
+      return name;
     });
 
-    return NextResponse.json({ id: jokeRef.id, text, category }, { status: 201 });
+    return NextResponse.json({ id: jokeRef.id, text, category: savedCategory }, { status: 201 });
   } catch (error) {
     // Logged only: Admin SDK messages may carry project details.
     console.error('Error adding joke:', error);

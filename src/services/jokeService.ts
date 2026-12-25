@@ -41,6 +41,13 @@ const PAGE_SIZE = 12;
 /** Firestore's hard limit on writes in a single batch. */
 const MAX_BATCH_WRITES = 500;
 /**
+ * Written on every new joke: the Unrated filter queries `ratingCount == 0`,
+ * which a missing field never matches. No `averageRating`: an unrated joke has
+ * none, and a 0 would sort ahead of the low-rated jokes that
+ * `fetchAvoidExamples` reads.
+ */
+const NO_RATINGS = { ratingCount: 0, ratingSum: 0 };
+/**
  * How many pages a single `fetchJokes` call will pull through while looking for
  * one that survives the client-side token AND (see `fetchJokes`). Bounded so a
  * search whose first token is common but whose full term is rare can't turn one
@@ -344,6 +351,7 @@ export async function addJoke(
   const finalCategoryName = await ensureCategoryExists(newJokeData.category, userId);
   const created = await addDoc(collection(db, JOKES_COLLECTION), {
     ...newJokeData,
+    ...NO_RATINGS,
     category: finalCategoryName,
     source: newJokeData.source || '',
     funnyRate: newJokeData.funnyRate ?? 0,
@@ -385,6 +393,7 @@ export async function importJokes(
       const docRef = doc(collection(db, JOKES_COLLECTION));
       batch.set(docRef, {
         ...jokeData,
+        ...NO_RATINGS,
         category: jokeData.category.trim(),
         source: jokeData.source || '',
         funnyRate: jokeData.funnyRate ?? 0,

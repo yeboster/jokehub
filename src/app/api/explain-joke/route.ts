@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { explainJoke } from '@/ai/flows/explain-joke-flow';
 import { adminDb } from '@/lib/admin';
+import { aiDailyCapResponse } from '@/lib/aiDailyCap';
 import { verifyRequestAuth } from '@/lib/auth';
 import { rateLimit, rateLimitKeyFor } from '@/lib/rateLimit';
 import { readJson } from '@/lib/requestBody';
@@ -100,6 +101,9 @@ export async function POST(request: NextRequest) {
 
     // The caller already left: don't pay for an answer nobody reads.
     if (request.signal.aborted) return new NextResponse(null, { status: 499 });
+
+    const capped = await aiDailyCapResponse();
+    if (capped) return capped;
 
     const sourceStream = await explainJoke({ jokeText: storedText });
     const reader = sourceStream.getReader();
