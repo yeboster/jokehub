@@ -30,6 +30,7 @@ Client-side React context providers (`"use client"`) for authentication and joke
   - `hasMoreJokes`, `loadingInitialJokes`, `loadingMoreJokes`, `loadingCategories: boolean`
 - `JokeContextProps` operations:
   - `loadJokesWithFilters(filters)`, `loadMoreFilteredJokes()`
+  - `resumeJokes(filters) => boolean`: true when the held list still answers `filters`, so the page need not fetch
   - `addJoke(data) => Promise<string | undefined>`, `importJokes(data[])`
   - `toggleUsed(id, currentUsedStatus)`, `updateJoke(jokeId, updatedData)`, `deleteJoke(jokeId)`
   - `getJokeById(jokeId) => Promise<Joke | null>`
@@ -49,13 +50,15 @@ Client-side React context providers (`"use client"`) for authentication and joke
 - Loading flags are cleared only by the newest request of the same kind (`initial` or `more`), tracked in `newestRequestByKindRef` (`ownsLoadingFlag`).
 - An initial fetch keeps the current `jokes` in place; it does not reset them to `null`. It clears `jokesError` and resets the pagination cursor `lastVisibleJokeDocRef`. `jokes === null` means only "no list yet" (`fetchJokesInternal`).
 - `loadedFilters` is set from the result of the newest successful initial fetch, a failed initial fetch, or the signed-out `scope === 'user'` short-circuit. It is never set at request time (`fetchJokesInternal`).
-- Any failed joke fetch shows the destructive toast "Couldn't load jokes" (with `err.message`) and sets `hasMoreJokes=false`. Only a failed initial fetch also sets `jokes` to `[]` and sets `jokesError` (`fetchJokesInternal`).
+- Any failed joke fetch shows the destructive toast "Couldn't load jokes" (with `err.message`). Only a failed initial fetch also sets `jokes` to `[]`, `hasMoreJokes=false` and `jokesError`. After a failed "load more", `hasMoreJokes` stays true so the user can try again (`fetchJokesInternal`).
+- `heldListRef` records what `jokes` answers (filters, uid, time). `resumeJokes` returns true only for a non-empty list with equal filters, the same user for `scope === 'user'`, and an age under `HELD_LIST_MAX_AGE_MS` (15 minutes). It is null while an initial fetch runs, after one fails, and after `addJoke` or `importJokes`.
+- When the user changes, a held `scope === 'user'` list is dropped (`jokes` and `loadedFilters` become `null`).
 - `filters.scope === 'user'` with no signed-in user returns an empty list without calling `jokeService` and sets `hasMoreJokes=false`. On an initial fetch it also sets `jokesError=null` (`fetchJokesInternal`).
 - `loadMoreFilteredJokes` does nothing when `!hasMoreJokes || loadingMoreJokes`, and it reuses the filters from the last `loadJokesWithFilters` call (`activeFiltersRef`).
 - The provider has no auto-fetch effect. Pages call `loadJokesWithFilters` themselves (comment in `JokeContext.tsx`).
 - The "Rating filter limited" toast appears at most once per provider lifetime (`ratingDegradeNoticeShownRef`).
 - Signed-out callers:
-  - `addJoke`, `importJokes`, `toggleUsed`, `updateJoke`, `deleteJoke`, and `submitUserRating` throw `Error("User not authenticated ...")` before calling `handleApiCall`. `addJoke` and `importJokes` are non-async and throw synchronously; the others are `async`, so the error surfaces as a rejected promise.
+  - `addJoke`, `importJokes`, `toggleUsed`, `updateJoke`, `deleteJoke`, and `submitUserRating` throw `Error("User not authenticated ...")` before calling `handleApiCall`. All are `async`, so the error surfaces as a rejected promise.
   - `handleApiCall` also checks for a user. When there is none, it shows a "Sign in required" toast and returns `undefined`.
 - `addJoke`, `importJokes` and `updateJoke` replace a category name with the user's existing category that differs only by casing or outer spaces (`reuseCasing` in `src/lib/text.ts`). Imported names new to the user follow the first casing in the file. While categories are still loading, names pass through unchanged.
 - `handleApiCall` shows exactly one success toast when `success` is non-null. `addJoke`, `importJokes`, and `submitUserRating` pass `null`, so their callers announce success.
@@ -67,6 +70,7 @@ Client-side React context providers (`"use client"`) for authentication and joke
   - `updateJoke` merges `updatedData`.
   - `deleteJoke` removes the joke.
   - `submitUserRating` merges the returned aggregates.
+  - A changed joke that no longer matches the list's filters is removed (`stillMatchesFilters`). When the changed joke is not in a filtered list, the list counts as out of date, because the joke may belong in it now (`patchHeldJoke`).
 
 ## Side Effects
 

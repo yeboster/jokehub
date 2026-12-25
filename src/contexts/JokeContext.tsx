@@ -3,17 +3,20 @@
 
 import type { Joke, Category, UserRating } from '@/lib/types';
 import type React from 'react';
-import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from './AuthContext';
 import * as jokeService from '@/services/jokeService';
 import * as categoryService from '@/services/categoryService';
 import * as ratingService from '@/services/ratingService';
-import { DEFAULT_FILTERS } from '@/lib/jokeFilters';
+import { DEFAULT_FILTERS, filtersEqual, hasActiveFilters, stillMatchesFilters } from '@/lib/jokeFilters';
 import { reuseCasing } from '@/lib/text';
 import type { QueryDocumentSnapshot } from 'firebase/firestore';
 
 export type FilterParams = jokeService.FilterParams;
+
+/** How long a list stays good enough to show again without asking the server. */
+const HELD_LIST_MAX_AGE_MS = 15 * 60 * 1000;
 
 interface JokeContextProps {
   jokes: Joke[] | null;
@@ -47,6 +50,12 @@ interface JokeContextProps {
   updateJoke: (jokeId: string, updatedData: Partial<Omit<Joke, 'id' | 'dateAdded' | 'userId' | 'keywords'>>) => Promise<void>;
   deleteJoke: (jokeId: string) => Promise<void>;
   loadJokesWithFilters: (filters: FilterParams) => Promise<void>;
+  /**
+   * For a page being opened: keeps the held list, with every page already
+   * loaded, when it still answers `filters` for this user. Returns false when
+   * it does not, and the caller has to load.
+   */
+  resumeJokes: (filters: FilterParams) => boolean;
   loadMoreFilteredJokes: () => Promise<void>;
   submitUserRating: (
     jokeId: string,
@@ -92,8 +101,26 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
    */
   const ratingDegradeNoticeShownRef = useRef(false);
 
+  /** What `jokes` answers, for `resumeJokes`. Null while loading, after a failure, or once out of date. */
+  const heldListRef = useRef<{ filters: FilterParams; uid: string | undefined; loadedAt: number } | null>(null);
+  const latestJokesRef = useRef(jokes);
+  useLayoutEffect(() => {
+    latestJokesRef.current = jokes;
+  }, [jokes]);
+
   const { toast } = useToast();
   const { user, loading: authLoading } = useAuth();
+
+  // A personal list goes with its owner. The pages refetch on their own when
+  // the user changes; this covers the list held while another page is open.
+  useEffect(() => {
+    const held = heldListRef.current;
+    if (authLoading || held?.filters.scope !== 'user' || held.uid === user?.uid) return;
+    heldListRef.current = null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- drops data that belongs to the previous auth state, as the categories effect below does.
+    setJokes(null);
+    setLoadedFilters(null);
+  }, [authLoading, user]);
 
   useEffect(() => {
     if (authLoading) {
@@ -136,6 +163,7 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     newestRequestByKindRef.current[kind] = requestId;
     const isStale = () => requestId !== jokeRequestIdRef.current;
     const ownsLoadingFlag = () => newestRequestByKindRef.current[kind] === requestId;
+    if (!isLoadMore) heldListRef.current = null;
 
     if (filters.scope === 'user' && !user) {
       setJokes([]);
@@ -202,6 +230,7 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // the list currently in `jokes` — and only the newest request gets here.
         setLoadedFilters(filters);
         setJokesError(null);
+        heldListRef.current = { filters, uid: user?.uid, loadedAt: Date.now() };
       }
 
       lastVisibleJokeDocRef.current = lastVisible;
@@ -219,8 +248,10 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // stops a failed fetch painting skeletons forever. This records *why*
         // the now-empty list is empty, which `jokes: []` alone cannot say.
         setJokesError(err.message || 'Could not load jokes.');
+        // Not after a failed "load more": there are more jokes, and the button
+        // is the way to try again.
+        setHasMoreJokes(false);
       }
-      setHasMoreJokes(false);
     } finally {
       // A stale response must not clear the spinner belonging to the fetch
       // that superseded it.
@@ -239,6 +270,29 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [fetchJokesInternal] 
   );
   
+  const resumeJokes = useCallback((filters: FilterParams) => {
+    const held = heldListRef.current;
+    return !!held
+      && !!latestJokesRef.current?.length
+      && filtersEqual(held.filters, filters)
+      && (filters.scope !== 'user' || held.uid === user?.uid)
+      && Date.now() - held.loadedAt < HELD_LIST_MAX_AGE_MS;
+  }, [user]);
+
+  /** Applies a saved change to the held list, and drops the joke if it left the results. */
+  const patchHeldJoke = useCallback((jokeId: string, changes: Partial<Joke>) => {
+    const filters = activeFiltersRef.current;
+    if (!latestJokesRef.current?.some((j) => j.id === jokeId)) {
+      // It may match the filters now, and only the server knows where it goes.
+      if (hasActiveFilters({ ...filters, scope: DEFAULT_FILTERS.scope })) heldListRef.current = null;
+      return;
+    }
+    const keep = stillMatchesFilters(changes, filters);
+    setJokes((prevJokes) => prevJokes && (keep
+      ? prevJokes.map((j) => (j.id === jokeId ? { ...j, ...changes } : j))
+      : prevJokes.filter((j) => j.id !== jokeId)));
+  }, []);
+
   const loadMoreFilteredJokes = useCallback(async () => {
     if (!hasMoreJokes || loadingMoreJokes) return; 
     await fetchJokesInternal(activeFiltersRef.current, true);
@@ -294,22 +348,24 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // No list reload: the mounted page owns its list. A brand-new joke can't be
   // spliced into a filtered, paginated list without re-running the query
-  // (nothing here knows whether it matches the active filters); /jokes
-  // fetches on mount. No success toast either: the add page stays put and
+  // (nothing here knows whether it matches the active filters), so the held
+  // list is marked out of date and /jokes asks again. No success toast either: the add page stays put and
   // announces the save itself, with a link to the new joke.
   const addJoke = useCallback(
-    (newJokeData: { text: string; category: string; source?: string; funnyRate?: number }) => {
+    async (newJokeData: { text: string; category: string; source?: string; funnyRate?: number }) => {
        if (!user) throw new Error("User not authenticated for adding joke.");
-       return handleApiCall(
+       const id = await handleApiCall(
          () => jokeService.addJoke({ ...newJokeData, category: reuseCasing(newJokeData.category, knownCategories) }, user.uid),
          null
        );
+       heldListRef.current = null;
+       return id;
     },
     [handleApiCall, user, knownCategories]
   );
 
   const importJokes = useCallback(
-    (importedJokesData: Omit<Joke, 'id' | 'used' | 'dateAdded' | 'userId'>[]) => {
+    async (importedJokesData: Omit<Joke, 'id' | 'used' | 'dateAdded' | 'userId'>[]) => {
       if (!user) throw new Error("User not authenticated for importing jokes.");
       // Names new to the user follow the first casing in the file.
       const known = [...knownCategories];
@@ -322,7 +378,10 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // (its per-row accounting toast names imported vs. skipped rows, which a
       // bare "Processed N jokes." would pre-empt and contradict), and /manage
       // renders no joke list to refresh.
-      return handleApiCall(() => jokeService.importJokes(jokesToImport, user.uid), null)!;
+      // A failed import may still have written some rows.
+      heldListRef.current = null;
+      await handleApiCall(() => jokeService.importJokes(jokesToImport, user.uid), null);
+      heldListRef.current = null;
     },
     [handleApiCall, user, knownCategories]
   );
@@ -334,13 +393,9 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         () => jokeService.toggleJokeUsed(id, user.uid),
         { title: 'Joke updated', description: currentUsedStatus ? 'Marked as unused.' : 'Marked as used.' }
       );
-      setJokes((prevJokes) =>
-        prevJokes
-          ? prevJokes.map((j) => (j.id === id ? { ...j, used: !currentUsedStatus } : j))
-          : null
-      );
+      patchHeldJoke(id, { used: !currentUsedStatus });
     },
-    [handleApiCall, user]
+    [handleApiCall, patchHeldJoke, user]
   );
 
   const getJokeById = useCallback(
@@ -370,11 +425,9 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       // Patch the one joke that changed instead of refetching the whole list
       // (as `toggleUsed` does).
-      setJokes((prevJokes) =>
-        prevJokes ? prevJokes.map((j) => (j.id === jokeId ? { ...j, ...updatedData } : j)) : null
-      );
+      patchHeldJoke(jokeId, updatedData);
     },
-    [handleApiCall, user, knownCategories]
+    [handleApiCall, patchHeldJoke, user, knownCategories]
   );
 
   const deleteJoke = useCallback(
@@ -402,15 +455,11 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         null
       );
       if (aggregates) {
-        setJokes((prevJokes) =>
-          prevJokes
-            ? prevJokes.map((j) => (j.id === jokeId ? { ...j, ...aggregates } : j))
-            : null
-        );
+        patchHeldJoke(jokeId, aggregates);
       }
       return aggregates;
     },
-    [handleApiCall, user]
+    [handleApiCall, patchHeldJoke, user]
   );
 
   const fetchAllRatingsForJoke = useCallback(
@@ -444,6 +493,7 @@ export const JokeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     updateJoke,
     deleteJoke,
     loadJokesWithFilters,
+    resumeJokes,
     loadMoreFilteredJokes,
     submitUserRating,
     fetchAllRatingsForJoke,

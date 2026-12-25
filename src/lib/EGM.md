@@ -70,6 +70,7 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
   - `DEFAULT_FILTERS`.
   - `parseFiltersFromParams(params)` and `filtersToSearchParams(filters)` convert between filters and the query string.
   - `filtersEqual(a, b)` and `hasActiveFilters(filters)` compare filter sets.
+  - `stillMatchesFilters(changes, filters)` says whether a joke that matched still does after a change. It checks only the changed fields.
   - `FilterChip`, `activeFilterChips(filters)`, and `nextChipFocusKey(chips, removedKey)` support the removable filter chips.
 - `ratingBuckets.ts`:
   - Constants: `ANY_RATING` (`-1`) and `UNRATED` (`0`).
@@ -81,7 +82,8 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 ### UI copy, accessibility, and navigation helpers
 - `feedAnnounce.ts`: `FeedCountSnapshot`, `FeedSnapshot`, `describeFeedAppend`, `describeFeedStatus`, and `describeFeedTally`.
 - `feedEmptyState.ts`: `FeedEmptyCopy`, `FeedEmptyInput`, `describeEmptyFeed`, and `emptyFeedAnnouncement`.
-- `feedReturn.ts`: `FEED_PATH` (`'/jokes'`), `StorageLike`, `rememberFeedUrl(storage, url)`, and `readFeedUrl(storage)`.
+- `feedReturn.ts`: `FEED_PATH` (`'/jokes'`), `StorageLike`, `rememberFeedUrl(storage, url)`, `readFeedUrl(storage)`, `rememberFeedPosition(url, top)`, `requestFeedPosition(url)`, and `takeFeedPosition(url)`.
+- `browserStorage.ts`: `sessionStorageOrNull()`, which returns null where the browser blocks site data. `studioBatches.ts` re-exports it.
 - `authRedirect.ts`: `DEFAULT_AUTH_REDIRECT` (`'/jokes'`) and `safeRedirectPath(value: string | null): string`.
 - `jokeStatus.ts`: `JOKE_NOT_FOUND_TITLE`, `JOKE_NOT_FOUND_HINT`, `JokeLoadResult`, and `describeJokeLoadResult`.
 - `motion.ts`: `STAGGER_STEP_MS` (`40`), `MAX_STAGGERED_ITEMS` (`12`), `entranceDelayMs(index)`, `StaggerBatch`, and `nextStaggerBatch(previous, firstId, count)`.
@@ -231,9 +233,9 @@ Cross-package dependencies: `jokeFilters.ts` imports the `FilterParams` type fro
 - **`userRouteGuard.ts`:** `internalError` logs `console.error('[taste-api]', { scope, method, code, errorName })`.
 - **`firestoreErrors.ts`:** `warnMissingIndex` calls `console.warn` and includes the Firebase console index URL when one is present; otherwise it includes the full error message.
 - **`siteUrl.ts`:** `SITE_URL` reads `NEXT_PUBLIC_SITE_URL`, `VERCEL_PROJECT_PRODUCTION_URL`, and `VERCEL_URL` once at import, using static `process.env` member access.
-- **`feedReturn.ts`:** reads and writes the `jokehub:last-feed-url` key on a storage object the caller passes in.
+- **`feedReturn.ts`:** reads and writes the `jokehub:last-feed-url` key on a storage object the caller passes in. The scroll position and the request to reopen there are module state, so a reload forgets them; `takeFeedPosition` clears the request.
+- **`browserStorage.ts`:** accesses `window.sessionStorage`.
 - **`studioBatches.ts`:**
-  - `sessionStorageOrNull` accesses `window.sessionStorage`.
   - Batches are read and written under `jokehub:studio-batches:<uid>`, and the form draft under `jokehub:studio-draft:<uid>`.
   - `studioId` increments a module-level counter and reads `Date.now()` and `Math.random()`.
 - **`share.ts`:** `copyToClipboard` calls `writeText` on the clipboard object passed in.

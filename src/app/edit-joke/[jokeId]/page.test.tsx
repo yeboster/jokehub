@@ -17,6 +17,7 @@ vi.mock('@/hooks/use-toast', () => ({ useToast: () => Object.assign(stable.toast
 vi.mock('@/components/header', () => ({ default: ({ title }: { title: string }) => <h1>{title}</h1> }));
 vi.mock('@/components/CategoryCombobox', () => ({ CategoryCombobox: ({ value }: { value: string }) => <span>{value}</span> }));
 import EditJokePage from './page';
+import { rememberFeedPosition, rememberFeedUrl, takeFeedPosition } from '@/lib/feedReturn';
 
 let container: HTMLDivElement; let root: Root;
 const baseJoke: Joke = { id: 'j1', userId: 'u1', text: 'A joke', category: 'Work', used: false, funnyRate: 0, dateAdded: new Date(0) };
@@ -91,5 +92,27 @@ describe('loading the joke', () => {
     expect(container.textContent).toContain(message);
     expect(mocks.toast).toHaveBeenCalledTimes(1);
     expect(mocks.toast.mock.calls[0][0]).toMatchObject({ title: "Couldn't load that joke", description });
+  });
+});
+
+describe('returning to the feed', () => {
+  const press = async (text: string) => {
+    const button = [...document.querySelectorAll('button')].find(el => el.textContent?.trim() === text);
+    if (!button) throw new Error(`Missing ${text}`);
+    await act(async () => button.click());
+    await flush();
+  };
+  it.each([
+    ['saving', async () => { await typeSource('Radio'); await submit(); }],
+    ['cancelling', () => press('Cancel')],
+    ['deleting', async () => { await press('Delete Joke'); await press('Delete joke'); }],
+  ])('%s goes back to the feed the user came from, at the same place', async (_name, leave) => {
+    rememberFeedUrl(sessionStorage, '/jokes?search=cat');
+    rememberFeedPosition('/jokes?search=cat', 700);
+    await render(baseJoke);
+    await leave();
+    expect(mocks.push).toHaveBeenCalledWith('/jokes?search=cat');
+    expect(takeFeedPosition('/jokes?search=cat')).toBe(700);
+    sessionStorage.clear();
   });
 });

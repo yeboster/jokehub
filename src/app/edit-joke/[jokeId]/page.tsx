@@ -20,6 +20,8 @@ import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, For
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
+import { sessionStorageOrNull } from '@/lib/browserStorage';
+import { readFeedUrl, requestFeedPosition } from '@/lib/feedReturn';
 import { CategoryCombobox } from '@/components/CategoryCombobox';
 import StarRating from '@/components/StarRating';
 import {
@@ -60,6 +62,13 @@ export default function EditJokePage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+
+  /** The feed the user came from, with its filters and position. */
+  const returnToFeed = () => {
+    const url = readFeedUrl(sessionStorageOrNull());
+    requestFeedPosition(url);
+    router.push(url);
+  };
 
   const jokeId = Array.isArray(params.jokeId) ? params.jokeId[0] : params.jokeId;
 
@@ -131,14 +140,14 @@ export default function EditJokePage() {
        data.used === joke.used
      ) {
          toast({ title: 'Nothing to save', description: "You haven't changed anything." });
-         router.push('/jokes');
+         returnToFeed();
          return;
      }
 
     setIsSubmitting(true);
     try {
       await updateJoke(joke.id, data);
-      router.push('/jokes');
+      returnToFeed();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error('Failed to update joke:', error);
@@ -164,7 +173,7 @@ export default function EditJokePage() {
     try {
       await deleteJoke(joke.id);
       setIsDeleteOpen(false);
-      router.push('/jokes');
+      returnToFeed();
     } catch (error) {
       // The dialog stays open on purpose: it is the surface the action was
       // started from, so it is where the failure belongs. JokeContext has
@@ -194,7 +203,7 @@ export default function EditJokePage() {
                         <div className="mb-4 p-3 rounded-md bg-error/10 border border-error/30 text-error flex items-center">
                              <ShieldAlert className="mr-2 h-5 w-5 flex-shrink-0" /> <p>{fetchError}</p>
                         </div>
-                        <Button variant="outline" onClick={() => router.push('/jokes')}>
+                        <Button variant="outline" onClick={returnToFeed}>
                             <ArrowLeft className="mr-2 h-4 w-4" /> Back to Jokes
                         </Button>
                     </CardContent>
@@ -209,7 +218,7 @@ export default function EditJokePage() {
                  <Card className="max-w-2xl mx-auto"> <CardHeader><CardTitle as="h2">Joke Not Editable</CardTitle></CardHeader>
                     <CardContent>
                         <p className="text-muted-foreground mb-4">This joke cannot be edited or was not found.</p>
-                        <Button variant="outline" onClick={() => router.push('/jokes')}>
+                        <Button variant="outline" onClick={returnToFeed}>
                             <ArrowLeft className="mr-2 h-4 w-4" /> Back to Jokes
                         </Button>
                     </CardContent>
@@ -397,7 +406,7 @@ export default function EditJokePage() {
                 </AlertDialog>
 
                 <div className="flex flex-col sm:flex-row gap-2">
-                    <Button type="button" variant="outline" onClick={() => router.push('/jokes')} disabled={isFormDisabled}>
+                    <Button type="button" variant="outline" onClick={returnToFeed} disabled={isFormDisabled}>
                         <ArrowLeft className="mr-2 h-4 w-4" /> Cancel
                     </Button>
                     <Button type="submit" disabled={isFormDisabled}>

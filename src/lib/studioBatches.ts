@@ -49,10 +49,7 @@ export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export function studioBatchesKey(uid: string) { return `jokehub:studio-batches:${uid}`; }
 
-/** `window.sessionStorage` itself throws when site data is blocked. */
-export function sessionStorageOrNull(): Storage | null {
-  try { return typeof window === 'undefined' ? null : window.sessionStorage; } catch { return null; }
-}
+export { sessionStorageOrNull } from '@/lib/browserStorage';
 
 /**
  * Ids of cards whose save is still running in this tab. Module-level because a

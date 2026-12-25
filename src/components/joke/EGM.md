@@ -17,7 +17,7 @@ Every file has `"use client"`, and every component is a default export.
 
 ## Invariants
 
-- `BackToFeedButton` starts with `href = FEED_PATH`. Only a mount effect replaces it with `readFeedUrl(window.sessionStorage)`; render never reads sessionStorage [BackToFeedButton.tsx:useEffect].
+- `BackToFeedButton` starts with `href = FEED_PATH`. Only a mount effect replaces it with `readFeedUrl(sessionStorageOrNull())`; render never reads sessionStorage. Clicking it, or the browser's Back button while it is mounted, asks the feed to reopen at its last scroll position (`requestFeedPosition`) [BackToFeedButton.tsx:useEffect].
 - `CommunityRatings` shows a "Loading community ratings…" spinner while `isLoadingAllRatings`. Otherwise it renders the average block only when `allUserRatings.length > 0`. When `otherUserRatingsToDisplay` is empty it renders an `EmptyState`: title "No other community feedback yet." when `allUserRatings` is non-empty, else "No community feedback yet." with the hint "Be the first to rate this one." [CommunityRatings.tsx].
 - `CopyLinkButton` clears any pending reset timer after `copyToClipboard` resolves, before it handles the result. On success it shows "Copied" for `COPIED_LABEL_MS = 2000` ms. The timer is cleared on unmount, and the label icons are `aria-hidden` [CopyLinkButton.tsx:handleCopy].
 - The Explain button is disabled when `isExplanationLoading || !canExplain`. A visually hidden `role="status"` paragraph announces progress and completion. The streamed explanation text is not a live region [ExplanationCard.tsx].
