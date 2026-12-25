@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/app/api/generate-joke/route.ts": {
+      "supportsCancellation": true
+    },
+    "src/app/api/explain-joke/route.ts": {
+      "supportsCancellation": true
+    }
+  }
+}
