@@ -14,7 +14,7 @@ To get started, take a look at src/app/page.tsx.
 
 The per-user rate limits do not bound the total bill. Set `JOKEHUB_AI_DAILY_LIMIT` to a whole number to cap the AI requests the whole app serves per day (`0` stops them all). On Vercel, a changed variable takes effect with the next deployment.
 
-- Counted now: `POST /api/explain-joke` (one model call per request). `POST /api/generate-joke` is not counted yet.
+- Counts requests, not model calls: one `POST /api/explain-joke` is one model call, one `POST /api/generate-joke` is usually 2 to 4 and at most 10.
 - Over the cap, the route answers 429 with `Jokehub has reached its AI limit for today. It resets at midnight UTC.`, code `AI_DAILY_LIMIT` and a `Retry-After` header.
 - The count is one Firestore document, `serverUsage/aiDaily` (`{ day, count }`), updated in a transaction, so it holds across server instances. It needs no rules or index deployment: browsers have no access to it.
 - A request counts when its AI work starts, even if that work then fails. Requests refused earlier (sign-in, rate limit, invalid input) do not count.

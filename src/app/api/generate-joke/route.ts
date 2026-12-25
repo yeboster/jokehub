@@ -8,6 +8,7 @@ import { loadTasteProfile } from '@/services/server/tasteStore';
 import { JOKE_GENERATION_LIMITS, JOKE_MODES, mergeUniqueJokeTexts, normalizeJokeKey } from '@/lib/jokeGenerationContract';
 import { isEmptyTasteProfile, type TasteExample, type TasteProfile } from '@/lib/tasteProfile';
 import type { GenerationFrame, GenerationProgress, GenerationStage } from '@/lib/generationProgress';
+import { aiDailyCapResponse } from '@/lib/aiDailyCap';
 import { verifyRequestAuth } from '@/lib/auth';
 import { rateLimit, rateLimitKeyFor } from '@/lib/rateLimit';
 import { readJson } from '@/lib/requestBody';
@@ -123,6 +124,12 @@ export async function POST(request: NextRequest) {
     model = selectedModel;
     const userId = authResult.via === 'id-token' && input.useTasteProfile !== false ? authResult.userId : undefined;
     const allowRepair = process.env.JOKEHUB_ENABLE_JOKE_REPAIR === 'true';
+    // Last check: a counted request stays counted even when the AI work fails.
+    const capped = await aiDailyCapResponse(headers);
+    if (capped) {
+      log('rejected', { code: 'AI_DAILY_LIMIT' });
+      return capped;
+    }
     const lifecycle = new AbortController();
     if (request.signal.aborted) lifecycle.abort();
     let heartbeat: ReturnType<typeof setInterval> | undefined;

@@ -30,6 +30,7 @@ Route handler for `POST /api/generate-joke`. It validates the request, loads ser
     | `400` | `{ error: 'Invalid input' }` | Body is not valid JSON, or is larger than `MAX_BODY_BYTES` (1 MiB) |
     | `400` | `{ error: 'Invalid input', details }` | Body fails the schema check |
     | `429` | `{ error }` plus a `Retry-After` header | Rate limit exceeded |
+    | `429` | `{ error, code: 'AI_DAILY_LIMIT' }` plus a `Retry-After` header | Daily AI cap reached |
     | `500` | `{ error }` | Error outside the NDJSON stream |
 
 - Module-private helpers:
@@ -40,6 +41,7 @@ Route handler for `POST /api/generate-joke`. It validates the request, loads ser
 ## Invariants
 - Error text sent to clients is limited to the allowlist in `publicFailure`. The source comment says provider errors may contain prompts or credentials.
 - Callers whose `via` is not `'api-token'` are rate-limited under the key scope `'generate-joke'`.
+- The daily AI cap (`@/lib/aiDailyCap`) applies to every caller, API token included. It is checked last, so requests refused earlier are not counted. When it cannot be checked, the route answers 500 without a model call.
 - A taste profile is loaded only when `authResult.via === 'id-token'` and `useTasteProfile !== false`.
 - Firestore context never fails or stalls the request. Each read (exemplars, avoid examples, library, taste profile) gets `CONTEXT_TIMEOUT_MS` (6 s); one that errors or does not answer is left out, and the others are kept. Without the library, a saved joke can be returned again. Logged as `context-unavailable` (`source`, `reason`) or `taste-unavailable` (`reason`), where `reason` is `timeout` or `error`.
 - Stored taste data is treated as untrusted. `sanitizeTasteProfile` drops invalid texts and enforces the `JOKE_GENERATION_LIMITS.taste*` caps.
@@ -54,7 +56,7 @@ Route handler for `POST /api/generate-joke`. It validates the request, loads ser
 - Paid AI calls through `generateJoke(...)`.
 - Firestore reads through `fetchJokeExemplars`, `fetchAvoidExamples(authResult.userId)` and `fetchLibraryJokeTexts` (`@/services/server/jokeExemplars`), and through `loadTasteProfile` (`@/services/server/tasteStore`).
 - Structured logs to `console.info` and `console.error` under the `[joke-generation]` tag. Records carry `requestId`, stage, model, call count and timings.
-- Updates in-memory rate-limit state (`@/lib/rateLimit`).
+- Updates in-memory rate-limit state (`@/lib/rateLimit`) and, when `JOKEHUB_AI_DAILY_LIMIT` is set, the shared count in `serverUsage/aiDaily`.
 
 ## Verification
 - Focused: `npm test -- src/app/api/generate-joke/route.test.ts`

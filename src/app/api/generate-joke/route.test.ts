@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
-  generate: vi.fn(), auth: vi.fn(), rate: vi.fn(), key: vi.fn(), get: vi.fn(), order: vi.fn(), limit: vi.fn(), collection: vi.fn(), taste: vi.fn(),
+  generate: vi.fn(), auth: vi.fn(), rate: vi.fn(), key: vi.fn(), get: vi.fn(), order: vi.fn(), limit: vi.fn(), collection: vi.fn(), taste: vi.fn(), cap: vi.fn(),
 }));
 vi.mock('@/ai/flows/generate-joke-flow', () => ({ generateJoke: mocks.generate }));
 vi.mock('@/lib/auth', () => ({ verifyRequestAuth: mocks.auth }));
 vi.mock('@/lib/rateLimit', () => ({ rateLimit: mocks.rate, rateLimitKeyFor: mocks.key }));
 vi.mock('@/lib/admin', () => ({ adminDb: { collection: mocks.collection } }));
+vi.mock('@/lib/aiDailyCap', () => ({ aiDailyCapResponse: mocks.cap }));
 vi.mock('@/services/server/tasteStore', () => ({ loadTasteProfile: mocks.taste }));
 import { POST, maxDuration } from './route';
 const request = (body: unknown) => new NextRequest('http://localhost/api/generate-joke', { method: 'POST', body: JSON.stringify(body) });
@@ -21,6 +22,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   mocks.auth.mockResolvedValue({ success: true, via: 'firebase', userId: 'u' });
   mocks.rate.mockReturnValue({ allowed: true });
+  mocks.cap.mockResolvedValue(null);
   mocks.collection.mockReturnValue({ orderBy: mocks.order, where: () => ({ where: () => ({ orderBy: mocks.order }) }) });
   mocks.order.mockReturnValue({ limit: mocks.limit });
   mocks.limit.mockReturnValue({ get: mocks.get });
@@ -45,6 +47,28 @@ describe('request body size', () => {
     const res = await send(`{"useServerExemplars":false,"padding":"${'x'.repeat(1024 * 1024)}"}`);
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'Invalid input' });
+    expect(mocks.generate).not.toHaveBeenCalled();
+  });
+});
+
+describe('daily AI cap', () => {
+  it.each(['id-token', 'api-token'])('applies to %s callers before any model call', async via => {
+    mocks.auth.mockResolvedValue({ success: true, via, userId: 'u' });
+    const capped = Response.json({ error: 'cap' }, { status: 429 });
+    mocks.cap.mockResolvedValue(capped);
+    expect(await POST(request({}))).toBe(capped);
+    expect(mocks.cap).toHaveBeenCalledWith({ 'x-request-id': expect.any(String) });
+    expect(mocks.generate).not.toHaveBeenCalled();
+  });
+  it('does not count a request that never reaches the model', async () => {
+    expect((await POST(request({ temperature: 99 }))).status).toBe(400);
+    expect(mocks.cap).not.toHaveBeenCalled();
+  });
+  it('does not call the model when the cap cannot be checked', async () => {
+    mocks.cap.mockRejectedValue(new Error('SECRET firestore'));
+    const res = await POST(request({}));
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain('SECRET');
     expect(mocks.generate).not.toHaveBeenCalled();
   });
 });

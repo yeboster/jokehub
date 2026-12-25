@@ -8,7 +8,7 @@ Next.js App Router route handlers under `/api/*`. This directory has no source f
 
 Handlers read JSON bodies with `readJson` (`@/lib/requestBody`): 64 KiB at most, 1 MiB for `generate-joke`. A larger body gets the same `400` as a body that is not valid JSON.
 
-Handlers that throttle browser callers use the in-memory `@/lib/rateLimit`. `explain-joke` also applies the app-wide daily AI cap (`@/lib/aiDailyCap`), which is off unless `JOKEHUB_AI_DAILY_LIMIT` is set.
+Handlers that throttle browser callers use the in-memory `@/lib/rateLimit`. `explain-joke` and `generate-joke` also apply the app-wide daily AI cap (`@/lib/aiDailyCap`), which is off unless `JOKEHUB_AI_DAILY_LIMIT` is set.
 
 ## Subdirectories & Boundaries
 - explain-joke: [./explain-joke/EGM.md](./explain-joke/EGM.md) - `POST`. Streams a Genkit explanation of the stored joke text and saves it on `jokes/{jokeId}` if the text did not change meanwhile. Uses `verifyRequestAuth`. Rate limit: 20 requests per 5 minutes, except for API-token callers.
