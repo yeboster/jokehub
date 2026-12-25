@@ -12,6 +12,7 @@ vi.mock('@/lib/admin', () => ({ adminDb: { collection: mocks.collection } }));
 vi.mock('@/services/server/tasteStore', () => ({ loadTasteProfile: mocks.taste }));
 import { POST, maxDuration } from './route';
 const request = (body: unknown) => new NextRequest('http://localhost/api/generate-joke', { method: 'POST', body: JSON.stringify(body) });
+const CONTEXT_TIMEOUT_MS = 6_000; // Mirrors the route: Next.js allows no extra exports there.
 const doc = (id: string, data: Record<string, unknown>) => ({ id, data: () => data });
 
 beforeEach(() => {
@@ -321,6 +322,23 @@ describe('studio request contract', () => {
     release(profile);
     expect((await frames(res)).at(-1).type).toBe('result');
     expect(mocks.generate.mock.calls[0][0].taste).toEqual(profile);
+  });
+  it.each([
+    ['saved jokes', () => mocks.get.mockReturnValue(new Promise(() => {})), 'taste', profile],
+    ['the taste profile', () => mocks.taste.mockReturnValue(new Promise(() => {})), 'libraryJokes', ['Saved joke']],
+  ] as const)('generates without %s when Firestore does not answer, and keeps what did load', async (_, stall, kept, expected) => {
+    idToken(); mocks.taste.mockResolvedValue(profile);
+    mocks.get.mockResolvedValue({ docs: [doc('a', { text: 'Saved joke' })] });
+    stall();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] }); vi.setSystemTime(Date.now() + 20 * 60_000); // Past earlier tests' 60s caches.
+    const response = POST(request({}));
+    await vi.advanceTimersByTimeAsync(CONTEXT_TIMEOUT_MS - 1);
+    expect(mocks.generate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await response).status).toBe(200);
+    expect(mocks.generate.mock.calls[0][0][kept]).toEqual(expected);
+    expect(JSON.stringify(vi.mocked(console.info).mock.calls)).toContain('"reason":"timeout"');
+    expect(vi.getTimerCount()).toBe(0);
   });
   it('streams progress frames with model and fallback, and logs safe flow events', async () => {
     mocks.generate.mockImplementationOnce(async (_input, options) => {
